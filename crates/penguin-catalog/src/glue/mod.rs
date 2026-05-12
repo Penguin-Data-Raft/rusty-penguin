@@ -51,9 +51,9 @@
 // Submodules
 pub mod catalog;
 pub mod config;
+pub mod convert;
 pub mod error;
 pub mod factory;
-pub mod convert;
 
 // Re-export public API for convenience
 pub use catalog::GlueCatalog;

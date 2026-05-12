@@ -29,13 +29,14 @@
 //!         client_id: okta-client-id
 //! ```
 
-use jsonwebtoken::{
-    decode, decode_header, DecodingKey, TokenData, Validation,
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
 };
+
+use jsonwebtoken::{decode, decode_header, DecodingKey, TokenData, Validation};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
 // ============================================================================
@@ -47,42 +48,50 @@ use tokio::sync::RwLock;
 pub struct OidcProviderConfig {
     /// Unique name for this provider (used in logs/audit)
     pub name: String,
-    
+
     /// OIDC issuer URL (e.g., https://login.microsoftonline.com/{tenant}/v2.0)
     pub issuer: String,
-    
+
     /// OAuth2 client ID (audience check)
     pub client_id: String,
-    
+
     /// Additional allowed audiences (optional)
     #[serde(default)]
     pub additional_audiences: Vec<String>,
-    
+
     /// Claim containing user roles/groups
     #[serde(default = "default_roles_claim")]
     pub roles_claim: String,
-    
+
     /// Claim containing user email
     #[serde(default = "default_email_claim")]
     pub email_claim: String,
-    
+
     /// Claim containing user name
     #[serde(default = "default_name_claim")]
     pub name_claim: String,
-    
+
     /// Required claims (token rejected if missing)
     #[serde(default)]
     pub required_claims: HashMap<String, String>,
-    
+
     /// JWKS cache TTL in seconds
     #[serde(default = "default_jwks_ttl")]
     pub jwks_cache_ttl_secs: u64,
 }
 
-fn default_roles_claim() -> String { "roles".to_string() }
-fn default_email_claim() -> String { "email".to_string() }
-fn default_name_claim() -> String { "name".to_string() }
-fn default_jwks_ttl() -> u64 { 3600 } // 1 hour
+fn default_roles_claim() -> String {
+    "roles".to_string()
+}
+fn default_email_claim() -> String {
+    "email".to_string()
+}
+fn default_name_claim() -> String {
+    "name".to_string()
+}
+fn default_jwks_ttl() -> u64 {
+    3600
+} // 1 hour
 
 /// Full OIDC configuration
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -90,7 +99,7 @@ pub struct OidcConfig {
     /// Whether OIDC auth is enabled
     #[serde(default)]
     pub enabled: bool,
-    
+
     /// List of OIDC providers
     #[serde(default)]
     pub providers: Vec<OidcProviderConfig>,
@@ -156,57 +165,57 @@ impl CachedJwks {
 pub struct OidcClaims {
     /// Subject (user ID)
     pub sub: String,
-    
+
     /// Issuer
     pub iss: String,
-    
+
     /// Audience (can be string or array)
     #[serde(default)]
     pub aud: ClaimValue,
-    
+
     /// Expiration time (Unix timestamp)
     pub exp: u64,
-    
+
     /// Issued at (Unix timestamp)
     #[serde(default)]
     pub iat: Option<u64>,
-    
+
     /// Not before (Unix timestamp)
     #[serde(default)]
     pub nbf: Option<u64>,
-    
+
     /// Email
     #[serde(default)]
     pub email: Option<String>,
-    
+
     /// Email verified
     #[serde(default)]
     pub email_verified: Option<bool>,
-    
+
     /// Name
     #[serde(default)]
     pub name: Option<String>,
-    
+
     /// Preferred username
     #[serde(default)]
     pub preferred_username: Option<String>,
-    
+
     /// Roles (varies by provider)
     #[serde(default)]
     pub roles: Vec<String>,
-    
+
     /// Groups (Azure AD uses this)
     #[serde(default)]
     pub groups: Vec<String>,
-    
+
     /// Azure AD tenant ID
     #[serde(default)]
     pub tid: Option<String>,
-    
+
     /// Azure AD object ID
     #[serde(default)]
     pub oid: Option<String>,
-    
+
     /// Google hosted domain
     #[serde(default)]
     pub hd: Option<String>,
@@ -241,28 +250,28 @@ impl ClaimValue {
 pub struct OidcIdentity {
     /// Unique identifier (sub claim)
     pub subject: String,
-    
+
     /// Email address
     pub email: Option<String>,
-    
+
     /// Display name
     pub name: Option<String>,
-    
+
     /// Provider name (from config)
     pub provider: String,
-    
+
     /// Issuer URL
     pub issuer: String,
-    
+
     /// Roles extracted from token
     pub roles: Vec<String>,
-    
+
     /// Groups extracted from token
     pub groups: Vec<String>,
-    
+
     /// Raw claims (for policy evaluation)
     pub claims: HashMap<String, serde_json::Value>,
-    
+
     /// Token expiration time
     pub expires_at: u64,
 }
@@ -276,34 +285,38 @@ pub struct OidcIdentity {
 pub enum OidcError {
     #[error("No OIDC providers configured")]
     NoProviders,
-    
+
     #[error("Invalid token format")]
     InvalidTokenFormat,
-    
+
     #[error("Unknown key ID: {0}")]
     UnknownKeyId(String),
-    
+
     #[error("Token validation failed: {0}")]
     ValidationFailed(String),
-    
+
     #[error("Token expired")]
     TokenExpired,
-    
+
     #[error("Invalid issuer: expected {expected}, got {actual}")]
     InvalidIssuer { expected: String, actual: String },
-    
+
     #[error("Invalid audience: expected {expected}, got {actual}")]
     InvalidAudience { expected: String, actual: String },
-    
+
     #[error("Missing required claim: {0}")]
     MissingClaim(String),
-    
+
     #[error("Required claim mismatch: {claim} expected {expected}, got {actual}")]
-    ClaimMismatch { claim: String, expected: String, actual: String },
-    
+    ClaimMismatch {
+        claim: String,
+        expected: String,
+        actual: String,
+    },
+
     #[error("Failed to fetch JWKS: {0}")]
     JwksFetchError(String),
-    
+
     #[error("No matching provider for issuer: {0}")]
     NoMatchingProvider(String),
 }
@@ -325,54 +338,60 @@ impl OidcAuthenticator {
         if config.providers.is_empty() {
             return Err(OidcError::NoProviders);
         }
-        
+
         let http_client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .build()
             .map_err(|e| OidcError::JwksFetchError(e.to_string()))?;
-        
+
         Ok(Self {
             providers: config.providers,
             jwks_cache: Arc::new(RwLock::new(HashMap::new())),
             http_client,
         })
     }
-    
+
     /// Authenticate a bearer token
     pub async fn authenticate(&self, token: &str) -> Result<OidcIdentity, OidcError> {
         // Decode header to get key ID and algorithm
-        let header = decode_header(token)
-            .map_err(|e| OidcError::ValidationFailed(e.to_string()))?;
-        
-        let kid = header.kid
-            .ok_or(OidcError::InvalidTokenFormat)?;
-        
+        let header =
+            decode_header(token).map_err(|e| OidcError::ValidationFailed(e.to_string()))?;
+
+        let kid = header.kid.ok_or(OidcError::InvalidTokenFormat)?;
+
         // Decode claims without verification first to get issuer
         let unverified_claims = self.decode_claims_unverified(token)?;
-        
+
         // Find matching provider
-        let provider = self.providers.iter()
-            .find(|p| unverified_claims.iss.starts_with(&p.issuer) || p.issuer.starts_with(&unverified_claims.iss))
+        let provider = self
+            .providers
+            .iter()
+            .find(|p| {
+                unverified_claims.iss.starts_with(&p.issuer)
+                    || p.issuer.starts_with(&unverified_claims.iss)
+            })
             .ok_or_else(|| OidcError::NoMatchingProvider(unverified_claims.iss.clone()))?;
-        
+
         // Get decoding key from JWKS
-        let decoding_key = self.get_decoding_key(&provider.issuer, &kid, provider.jwks_cache_ttl_secs).await?;
-        
+        let decoding_key = self
+            .get_decoding_key(&provider.issuer, &kid, provider.jwks_cache_ttl_secs)
+            .await?;
+
         // Build validation
         let mut validation = Validation::new(header.alg);
         validation.set_issuer(&[&provider.issuer]);
-        
+
         // Set audiences
         let mut audiences = vec![provider.client_id.clone()];
         audiences.extend(provider.additional_audiences.clone());
         validation.set_audience(&audiences);
-        
+
         // Validate token
         let token_data: TokenData<OidcClaims> = decode(token, &decoding_key, &validation)
             .map_err(|e| OidcError::ValidationFailed(e.to_string()))?;
-        
+
         let claims = token_data.claims;
-        
+
         // Check required claims
         for (claim, expected_value) in &provider.required_claims {
             let actual = self.get_claim_value(&claims, claim);
@@ -384,14 +403,16 @@ impl OidcAuthenticator {
                 });
             }
         }
-        
+
         // Extract roles from configured claim
         let roles = self.extract_roles(&claims, &provider.roles_claim);
-        
+
         // Build identity
         Ok(OidcIdentity {
             subject: claims.sub.clone(),
-            email: claims.email.clone()
+            email: claims
+                .email
+                .clone()
                 .or_else(|| claims.preferred_username.clone()),
             name: claims.name.clone(),
             provider: provider.name.clone(),
@@ -402,24 +423,29 @@ impl OidcAuthenticator {
             expires_at: claims.exp,
         })
     }
-    
+
     /// Decode claims without signature verification (for issuer lookup)
     fn decode_claims_unverified(&self, token: &str) -> Result<OidcClaims, OidcError> {
         let parts: Vec<&str> = token.split('.').collect();
         if parts.len() != 3 {
             return Err(OidcError::InvalidTokenFormat);
         }
-        
-        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-        let payload = URL_SAFE_NO_PAD.decode(parts[1])
+
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let payload = URL_SAFE_NO_PAD
+            .decode(parts[1])
             .map_err(|_| OidcError::InvalidTokenFormat)?;
-        
-        serde_json::from_slice(&payload)
-            .map_err(|e| OidcError::ValidationFailed(e.to_string()))
+
+        serde_json::from_slice(&payload).map_err(|e| OidcError::ValidationFailed(e.to_string()))
     }
-    
+
     /// Get decoding key from cached JWKS or fetch fresh
-    async fn get_decoding_key(&self, issuer: &str, kid: &str, ttl_secs: u64) -> Result<DecodingKey, OidcError> {
+    async fn get_decoding_key(
+        &self,
+        issuer: &str,
+        kid: &str,
+        ttl_secs: u64,
+    ) -> Result<DecodingKey, OidcError> {
         // Check cache first
         {
             let cache = self.jwks_cache.read().await;
@@ -431,10 +457,10 @@ impl OidcAuthenticator {
                 }
             }
         }
-        
+
         // Fetch fresh JWKS
         let jwks = self.fetch_jwks(issuer).await?;
-        
+
         // Parse keys
         let mut keys = HashMap::new();
         for jwk in &jwks.keys {
@@ -442,25 +468,25 @@ impl OidcAuthenticator {
                 keys.insert(jwk.kid.clone(), key);
             }
         }
-        
+
         // Cache the keys
         let cached = CachedJwks {
             keys: keys.clone(),
             fetched_at: Instant::now(),
             ttl: Duration::from_secs(ttl_secs),
         };
-        
+
         {
             let mut cache = self.jwks_cache.write().await;
             cache.insert(issuer.to_string(), cached);
         }
-        
+
         // Return requested key
         keys.get(kid)
             .cloned()
             .ok_or_else(|| OidcError::UnknownKeyId(kid.to_string()))
     }
-    
+
     /// Fetch JWKS from provider
     async fn fetch_jwks(&self, issuer: &str) -> Result<JwksResponse, OidcError> {
         // Construct JWKS URI from issuer
@@ -468,9 +494,10 @@ impl OidcAuthenticator {
             "{}/.well-known/openid-configuration",
             issuer.trim_end_matches('/')
         );
-        
+
         // First fetch OIDC config to get JWKS URI
-        let oidc_config: serde_json::Value = self.http_client
+        let oidc_config: serde_json::Value = self
+            .http_client
             .get(&jwks_uri)
             .send()
             .await
@@ -478,11 +505,11 @@ impl OidcAuthenticator {
             .json()
             .await
             .map_err(|e| OidcError::JwksFetchError(e.to_string()))?;
-        
+
         let jwks_uri = oidc_config["jwks_uri"]
             .as_str()
             .ok_or_else(|| OidcError::JwksFetchError("No jwks_uri in OIDC config".to_string()))?;
-        
+
         // Fetch JWKS
         self.http_client
             .get(jwks_uri)
@@ -493,7 +520,7 @@ impl OidcAuthenticator {
             .await
             .map_err(|e| OidcError::JwksFetchError(e.to_string()))
     }
-    
+
     /// Parse JWK into DecodingKey
     fn parse_jwk(&self, jwk: &Jwk) -> Option<DecodingKey> {
         match jwk.kty.as_str() {
@@ -515,7 +542,7 @@ impl OidcAuthenticator {
             _ => None,
         }
     }
-    
+
     /// Extract roles from claims using configured claim name
     fn extract_roles(&self, claims: &OidcClaims, roles_claim: &str) -> Vec<String> {
         match roles_claim {
@@ -528,7 +555,7 @@ impl OidcAuthenticator {
             }
         }
     }
-    
+
     /// Get a specific claim value as string
     fn get_claim_value(&self, claims: &OidcClaims, claim: &str) -> Option<String> {
         match claim {
@@ -541,7 +568,7 @@ impl OidcAuthenticator {
             _ => None,
         }
     }
-    
+
     /// Convert claims to HashMap for policy evaluation
     fn claims_to_map(&self, claims: &OidcClaims) -> HashMap<String, serde_json::Value> {
         let mut map = HashMap::new();
@@ -573,30 +600,33 @@ impl OidcAuthenticator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_claim_value_contains() {
         let single = ClaimValue::Single("test".to_string());
         assert!(single.contains("test"));
         assert!(!single.contains("other"));
-        
+
         let multi = ClaimValue::Multiple(vec!["a".to_string(), "b".to_string()]);
         assert!(multi.contains("a"));
         assert!(multi.contains("b"));
         assert!(!multi.contains("c"));
-        
+
         let none = ClaimValue::None;
         assert!(!none.contains("anything"));
     }
-    
+
     #[test]
     fn test_config_defaults() {
-        let config: OidcProviderConfig = serde_json::from_str(r#"{
+        let config: OidcProviderConfig = serde_json::from_str(
+            r#"{
             "name": "test",
             "issuer": "https://example.com",
             "client_id": "test-client"
-        }"#).unwrap();
-        
+        }"#,
+        )
+        .unwrap();
+
         assert_eq!(config.roles_claim, "roles");
         assert_eq!(config.email_claim, "email");
         assert_eq!(config.jwks_cache_ttl_secs, 3600);

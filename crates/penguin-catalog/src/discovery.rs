@@ -1,6 +1,10 @@
 //! Table discovery service for auto-registering Iceberg tables from storage
 
-use crate::Catalog;
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
+
 use penguin_core::{
     table::TableMetadata,
     types::{Namespace, TableIdentifier},
@@ -9,10 +13,8 @@ use penguin_core::{
 use penguin_storage::FileIO;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-    collections::HashMap,
-    sync::{Arc, RwLock},
-};
+
+use crate::Catalog;
 
 /// State tracking for discovered tables
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -50,17 +52,17 @@ impl CatalogState {
     /// Check if a table is already registered with the same metadata
     pub fn is_registered(&self, namespace: &[String], name: &str, metadata_location: &str) -> bool {
         let key = Self::table_key(namespace, name);
-        self.tables.get(&key).map_or(false, |entry| {
-            entry.metadata_location == metadata_location
-        })
+        self.tables
+            .get(&key)
+            .map_or(false, |entry| entry.metadata_location == metadata_location)
     }
 
     /// Check if a table needs update (metadata location changed)
     pub fn needs_update(&self, namespace: &[String], name: &str, metadata_location: &str) -> bool {
         let key = Self::table_key(namespace, name);
-        self.tables.get(&key).map_or(false, |entry| {
-            entry.metadata_location != metadata_location
-        })
+        self.tables
+            .get(&key)
+            .map_or(false, |entry| entry.metadata_location != metadata_location)
     }
 
     /// Add or update a table entry
@@ -76,16 +78,13 @@ pub struct TableDiscoveryService {
     catalog: Arc<dyn Catalog>,
     state: Arc<RwLock<CatalogState>>,
     warehouse_path: String,
-    /// Optional list of namespaces to filter discovery. If empty, all namespaces are discovered.
+    /// Optional list of namespaces to filter discovery. If empty, all
+    /// namespaces are discovered.
     namespace_filter: Vec<String>,
 }
 
 impl TableDiscoveryService {
-    pub fn new(
-        file_io: Arc<FileIO>,
-        catalog: Arc<dyn Catalog>,
-        warehouse_path: String,
-    ) -> Self {
+    pub fn new(file_io: Arc<FileIO>, catalog: Arc<dyn Catalog>, warehouse_path: String) -> Self {
         Self::with_namespace_filter(file_io, catalog, warehouse_path, Vec::new())
     }
 
@@ -114,10 +113,11 @@ impl TableDiscoveryService {
 
     /// Discover all Iceberg tables in the warehouse path
     /// Returns list of (namespace, table_name, metadata_location)
-    /// If namespace_filter is set, only tables in those namespaces are returned.
+    /// If namespace_filter is set, only tables in those namespaces are
+    /// returned.
     pub async fn discover_tables(&self) -> Result<Vec<(Vec<String>, String, String)>> {
         let mut discovered = Vec::new();
-        
+
         // Strip the s3:// prefix to get the path within the bucket
         let prefix = if self.warehouse_path.starts_with("s3://") {
             let url = url::Url::parse(&self.warehouse_path)
@@ -134,19 +134,27 @@ impl TableDiscoveryService {
 
         // List all files in warehouse
         let files = self.file_io.list(&prefix).await?;
-        
+
         // Find metadata.json files which indicate Iceberg tables
         // Pattern: warehouse/namespace/table/metadata/NNNNN-*.metadata.json
         for file in files {
             if file.ends_with(".metadata.json") && file.contains("/metadata/") {
                 // Parse the path to extract namespace and table name
-                if let Some((namespace, table_name, metadata_location)) = self.parse_table_path(&file) {
+                if let Some((namespace, table_name, metadata_location)) =
+                    self.parse_table_path(&file)
+                {
                     // Apply namespace filter if set
                     if !self.namespace_filter.is_empty() {
                         // Check if any namespace component matches the filter
-                        let matches_filter = namespace.iter().any(|ns| self.namespace_filter.contains(ns));
+                        let matches_filter = namespace
+                            .iter()
+                            .any(|ns| self.namespace_filter.contains(ns));
                         if !matches_filter {
-                            tracing::debug!("Skipping table {}.{} - namespace not in filter", namespace.join("."), table_name);
+                            tracing::debug!(
+                                "Skipping table {}.{} - namespace not in filter",
+                                namespace.join("."),
+                                table_name
+                            );
                             continue;
                         }
                     }
@@ -159,12 +167,17 @@ impl TableDiscoveryService {
         let mut latest_by_table: HashMap<String, (Vec<String>, String, String)> = HashMap::new();
         for (namespace, table_name, metadata_location) in discovered {
             let key = CatalogState::table_key(&namespace, &table_name);
-            // Keep the one with the highest sequence number (last in lexicographical order for NNNNN prefix)
+            // Keep the one with the highest sequence number (last in lexicographical order
+            // for NNNNN prefix)
             latest_by_table
                 .entry(key)
                 .and_modify(|existing| {
                     if metadata_location > existing.2 {
-                        *existing = (namespace.clone(), table_name.clone(), metadata_location.clone());
+                        *existing = (
+                            namespace.clone(),
+                            table_name.clone(),
+                            metadata_location.clone(),
+                        );
                     }
                 })
                 .or_insert((namespace, table_name, metadata_location));
@@ -174,20 +187,21 @@ impl TableDiscoveryService {
     }
 
     /// Parse a metadata file path to extract namespace and table name
-    /// Expected pattern: prefix/namespace/table/metadata/NNNNN-uuid.metadata.json
+    /// Expected pattern:
+    /// prefix/namespace/table/metadata/NNNNN-uuid.metadata.json
     fn parse_table_path(&self, path: &str) -> Option<(Vec<String>, String, String)> {
         let parts: Vec<&str> = path.split('/').collect();
-        
+
         // Find the "metadata" folder and work backwards
         let metadata_idx = parts.iter().position(|&p| p == "metadata")?;
-        
+
         if metadata_idx < 2 {
             return None;
         }
 
         let table_name = parts[metadata_idx - 1].to_string();
         let namespace = parts[metadata_idx - 2].to_string();
-        
+
         // Reconstruct full S3 path for metadata location
         let metadata_location = if self.warehouse_path.starts_with("s3://") {
             let url = url::Url::parse(&self.warehouse_path).ok()?;
@@ -202,10 +216,13 @@ impl TableDiscoveryService {
     /// Sync: discover tables and register any new or updated ones
     pub async fn sync(&self) -> Result<SyncResult> {
         let mut result = SyncResult::default();
-        
+
         let discovered = self.discover_tables().await?;
-        tracing::info!("Discovered {} potential tables in warehouse", discovered.len());
-        
+        tracing::info!(
+            "Discovered {} potential tables in warehouse",
+            discovered.len()
+        );
+
         for (namespace, table_name, metadata_location) in discovered {
             // Check state in a separate scope to release lock before await
             let (is_registered, needs_update) = {
@@ -214,7 +231,7 @@ impl TableDiscoveryService {
                 let update = state.needs_update(&namespace, &table_name, &metadata_location);
                 (registered, update)
             };
-            
+
             // Skip if already registered with same metadata
             if is_registered {
                 result.unchanged += 1;
@@ -230,7 +247,10 @@ impl TableDiscoveryService {
                 metadata_location.clone()
             };
 
-            match self.register_from_metadata(&namespace, &table_name, &metadata_path, &metadata_location).await {
+            match self
+                .register_from_metadata(&namespace, &table_name, &metadata_path, &metadata_location)
+                .await
+            {
                 Ok(metadata) => {
                     // Update state in a separate scope
                     {
@@ -246,13 +266,21 @@ impl TableDiscoveryService {
                         });
                         state.last_sync_ms = chrono::Utc::now().timestamp_millis();
                     }
-                    
+
                     if needs_update {
                         result.updated += 1;
-                        tracing::info!("Updated table {}.{} (new snapshot)", namespace.join("."), table_name);
+                        tracing::info!(
+                            "Updated table {}.{} (new snapshot)",
+                            namespace.join("."),
+                            table_name
+                        );
                     } else {
                         result.registered += 1;
-                        tracing::info!("Registered new table {}.{}", namespace.join("."), table_name);
+                        tracing::info!(
+                            "Registered new table {}.{}",
+                            namespace.join("."),
+                            table_name
+                        );
                     }
                 }
                 Err(e) => {
@@ -262,7 +290,12 @@ impl TableDiscoveryService {
                         table_name,
                         e
                     ));
-                    tracing::warn!("Failed to register table {}.{}: {}", namespace.join("."), table_name, e);
+                    tracing::warn!(
+                        "Failed to register table {}.{}: {}",
+                        namespace.join("."),
+                        table_name,
+                        e
+                    );
                 }
             }
         }
@@ -280,22 +313,30 @@ impl TableDiscoveryService {
     ) -> Result<TableMetadata> {
         // Read metadata from storage
         let metadata_bytes = self.file_io.read(metadata_path).await?;
-        
+
         // Parse the raw Iceberg metadata
-        let raw_metadata: Value = serde_json::from_slice(&metadata_bytes)
-            .map_err(|e| PenguinError::InvalidMetadata(format!("Failed to parse metadata: {}", e)))?;
+        let raw_metadata: Value = serde_json::from_slice(&metadata_bytes).map_err(|e| {
+            PenguinError::InvalidMetadata(format!("Failed to parse metadata: {}", e))
+        })?;
 
         // Extract key fields with explicit type annotations
-        let location = raw_metadata.get("location")
+        let location = raw_metadata
+            .get("location")
             .and_then(|v: &Value| v.as_str())
-            .ok_or_else(|| PenguinError::InvalidMetadata("Missing 'location' in metadata".to_string()))?
+            .ok_or_else(|| {
+                PenguinError::InvalidMetadata("Missing 'location' in metadata".to_string())
+            })?
             .to_string();
-        
-        let table_uuid = raw_metadata.get("table-uuid")
+
+        let table_uuid = raw_metadata
+            .get("table-uuid")
             .and_then(|v: &Value| v.as_str())
-            .ok_or_else(|| PenguinError::InvalidMetadata("Missing 'table-uuid' in metadata".to_string()))?;
-        
-        let format_version = raw_metadata.get("format-version")
+            .ok_or_else(|| {
+                PenguinError::InvalidMetadata("Missing 'table-uuid' in metadata".to_string())
+            })?;
+
+        let format_version = raw_metadata
+            .get("format-version")
             .and_then(|v: &Value| v.as_i64())
             .unwrap_or(2) as i32;
 
@@ -319,7 +360,9 @@ impl TableDiscoveryService {
             default_spec_id: get_i64(&raw_metadata, "default-spec-id") as i32,
             last_partition_id: get_i64(&raw_metadata, "last-partition-id") as i32,
             properties: std::collections::HashMap::new(),
-            current_snapshot_id: raw_metadata.get("current-snapshot-id").and_then(|v: &Value| v.as_i64()),
+            current_snapshot_id: raw_metadata
+                .get("current-snapshot-id")
+                .and_then(|v: &Value| v.as_i64()),
             snapshots: parse_snapshots(&raw_metadata),
             snapshot_log: vec![],
             metadata_log: vec![],
@@ -337,7 +380,9 @@ impl TableDiscoveryService {
 
         // Register the table
         let table_id = TableIdentifier::new(ns, table_name.to_string());
-        self.catalog.register_table(&table_id, metadata.clone()).await?;
+        self.catalog
+            .register_table(&table_id, metadata.clone())
+            .await?;
 
         Ok(metadata)
     }
@@ -376,7 +421,10 @@ impl std::fmt::Display for SyncResult {
         write!(
             f,
             "Sync complete: {} registered, {} updated, {} unchanged, {} errors",
-            self.registered, self.updated, self.unchanged, self.errors.len()
+            self.registered,
+            self.updated,
+            self.unchanged,
+            self.errors.len()
         )
     }
 }
@@ -384,71 +432,73 @@ impl std::fmt::Display for SyncResult {
 /// Parse refs (branches/tags) from raw Iceberg metadata
 fn parse_refs(raw_metadata: &Value) -> HashMap<String, penguin_core::table::SnapshotRef> {
     use penguin_core::table::{RefType, SnapshotRef};
-    
+
     let mut refs = HashMap::new();
-    
+
     if let Some(refs_obj) = raw_metadata.get("refs").and_then(|v| v.as_object()) {
         for (name, ref_data) in refs_obj {
-            let snapshot_id = ref_data.get("snapshot-id")
+            let snapshot_id = ref_data
+                .get("snapshot-id")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
-            
-            let ref_type_str = ref_data.get("type")
+
+            let ref_type_str = ref_data
+                .get("type")
                 .and_then(|v| v.as_str())
                 .unwrap_or("branch");
-            
+
             let ref_type = match ref_type_str {
                 "tag" => RefType::Tag,
                 _ => RefType::Branch,
             };
-            
-            refs.insert(name.clone(), SnapshotRef {
-                snapshot_id,
-                ref_type,
-                min_snapshots_to_keep: ref_data.get("min-snapshots-to-keep")
-                    .and_then(|v| v.as_i64())
-                    .map(|v| v as i32),
-                max_snapshot_age_ms: ref_data.get("max-snapshot-age-ms")
-                    .and_then(|v| v.as_i64()),
-                max_ref_age_ms: ref_data.get("max-ref-age-ms")
-                    .and_then(|v| v.as_i64()),
-            });
+
+            refs.insert(
+                name.clone(),
+                SnapshotRef {
+                    snapshot_id,
+                    ref_type,
+                    min_snapshots_to_keep: ref_data
+                        .get("min-snapshots-to-keep")
+                        .and_then(|v| v.as_i64())
+                        .map(|v| v as i32),
+                    max_snapshot_age_ms: ref_data
+                        .get("max-snapshot-age-ms")
+                        .and_then(|v| v.as_i64()),
+                    max_ref_age_ms: ref_data.get("max-ref-age-ms").and_then(|v| v.as_i64()),
+                },
+            );
         }
     }
-    
+
     refs
 }
 
 /// Parse schemas from raw Iceberg metadata
 fn parse_schemas(raw_metadata: &Value) -> Vec<penguin_core::schema::Schema> {
     use penguin_core::schema::Schema;
-    
+
     let mut schemas = Vec::new();
-    
+
     if let Some(schemas_arr) = raw_metadata.get("schemas").and_then(|v| v.as_array()) {
         for schema_val in schemas_arr {
-            let schema_id = schema_val.get("schema-id")
+            let schema_id = schema_val
+                .get("schema-id")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0) as i32;
-            
+
             let fields = parse_schema_fields(schema_val);
-            
-            schemas.push(Schema {
-                schema_id,
-                fields,
-            });
+
+            schemas.push(Schema { schema_id, fields });
         }
     }
-    
+
     schemas
 }
 
 /// Parse fields from a schema JSON object
 fn parse_schema_fields(schema_val: &Value) -> Vec<penguin_core::schema::SchemaField> {
-    
-    
     let mut fields = Vec::new();
-    
+
     if let Some(fields_arr) = schema_val.get("fields").and_then(|v| v.as_array()) {
         for field in fields_arr {
             if let Some(parsed_field) = parse_schema_field(field) {
@@ -456,21 +506,27 @@ fn parse_schema_fields(schema_val: &Value) -> Vec<penguin_core::schema::SchemaFi
             }
         }
     }
-    
+
     fields
 }
 
 /// Parse a single schema field
 fn parse_schema_field(field: &Value) -> Option<penguin_core::schema::SchemaField> {
     use penguin_core::schema::SchemaField;
-    
+
     let id = field.get("id")?.as_i64()? as i32;
     let name = field.get("name")?.as_str()?.to_string();
-    let required = field.get("required").and_then(|v| v.as_bool()).unwrap_or(false);
-    let doc = field.get("doc").and_then(|v| v.as_str()).map(|s| s.to_string());
-    
+    let required = field
+        .get("required")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let doc = field
+        .get("doc")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
     let field_type = parse_iceberg_type(field.get("type")?)?;
-    
+
     Some(SchemaField {
         id,
         name,
@@ -483,7 +539,7 @@ fn parse_schema_field(field: &Value) -> Option<penguin_core::schema::SchemaField
 /// Parse an Iceberg type from JSON
 fn parse_iceberg_type(type_val: &Value) -> Option<penguin_core::schema::IcebergType> {
     use penguin_core::schema::IcebergType;
-    
+
     // Handle primitive types (string)
     if let Some(type_str) = type_val.as_str() {
         return match type_str {
@@ -501,7 +557,8 @@ fn parse_iceberg_type(type_val: &Value) -> Option<penguin_core::schema::IcebergT
             "binary" => Some(IcebergType::Binary),
             s if s.starts_with("decimal") => {
                 // Parse decimal(precision, scale)
-                let parts: Vec<&str> = s.trim_start_matches("decimal(")
+                let parts: Vec<&str> = s
+                    .trim_start_matches("decimal(")
                     .trim_end_matches(")")
                     .split(',')
                     .collect();
@@ -510,12 +567,16 @@ fn parse_iceberg_type(type_val: &Value) -> Option<penguin_core::schema::IcebergT
                     let scale = parts[1].trim().parse::<u8>().ok()?;
                     Some(IcebergType::Decimal { precision, scale })
                 } else {
-                    Some(IcebergType::Decimal { precision: 38, scale: 0 })
+                    Some(IcebergType::Decimal {
+                        precision: 38,
+                        scale: 0,
+                    })
                 }
             }
             s if s.starts_with("fixed") => {
                 // Parse fixed[length]
-                let length = s.trim_start_matches("fixed[")
+                let length = s
+                    .trim_start_matches("fixed[")
                     .trim_end_matches("]")
                     .parse::<usize>()
                     .ok()?;
@@ -527,11 +588,11 @@ fn parse_iceberg_type(type_val: &Value) -> Option<penguin_core::schema::IcebergT
             }
         };
     }
-    
+
     // Handle complex types (object)
     if let Some(type_obj) = type_val.as_object() {
         let type_name = type_obj.get("type")?.as_str()?;
-        
+
         return match type_name {
             // Handle primitive types wrapped in objects like {"type": "long"}
             "boolean" => Some(IcebergType::Boolean),
@@ -554,19 +615,22 @@ fn parse_iceberg_type(type_val: &Value) -> Option<penguin_core::schema::IcebergT
             "list" => {
                 let element_type = type_obj.get("element")?;
                 let element = parse_iceberg_type(element_type)?;
-                Some(IcebergType::List { element: Box::new(element) })
+                Some(IcebergType::List {
+                    element: Box::new(element),
+                })
             }
             "map" => {
                 let key_type = parse_iceberg_type(type_obj.get("key")?)?;
                 let value_type = parse_iceberg_type(type_obj.get("value")?)?;
-                Some(IcebergType::Map { 
+                Some(IcebergType::Map {
                     key: Box::new(key_type),
                     value: Box::new(value_type),
                 })
             }
             s if s.starts_with("decimal") => {
                 // Parse decimal(precision, scale) or just return default decimal
-                let parts: Vec<&str> = s.trim_start_matches("decimal(")
+                let parts: Vec<&str> = s
+                    .trim_start_matches("decimal(")
                     .trim_end_matches(")")
                     .split(',')
                     .collect();
@@ -575,11 +639,15 @@ fn parse_iceberg_type(type_val: &Value) -> Option<penguin_core::schema::IcebergT
                     let scale = parts[1].trim().parse::<u8>().ok()?;
                     Some(IcebergType::Decimal { precision, scale })
                 } else {
-                    Some(IcebergType::Decimal { precision: 38, scale: 0 })
+                    Some(IcebergType::Decimal {
+                        precision: 38,
+                        scale: 0,
+                    })
                 }
             }
             s if s.starts_with("fixed") => {
-                let length = s.trim_start_matches("fixed[")
+                let length = s
+                    .trim_start_matches("fixed[")
                     .trim_end_matches("]")
                     .parse::<usize>()
                     .ok()?;
@@ -591,50 +659,55 @@ fn parse_iceberg_type(type_val: &Value) -> Option<penguin_core::schema::IcebergT
             }
         };
     }
-    
+
     None
 }
 
 /// Parse snapshots from raw Iceberg metadata
 fn parse_snapshots(raw_metadata: &Value) -> Vec<penguin_core::table::Snapshot> {
     use penguin_core::table::{Snapshot, SnapshotSummary};
-    
+
     let mut snapshots = Vec::new();
-    
+
     if let Some(snapshots_arr) = raw_metadata.get("snapshots").and_then(|v| v.as_array()) {
         for snap in snapshots_arr {
-            let snapshot_id = snap.get("snapshot-id")
+            let snapshot_id = snap
+                .get("snapshot-id")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
-            
-            let parent_snapshot_id = snap.get("parent-snapshot-id")
-                .and_then(|v| v.as_i64());
-            
-            let sequence_number = snap.get("sequence-number")
+
+            let parent_snapshot_id = snap.get("parent-snapshot-id").and_then(|v| v.as_i64());
+
+            let sequence_number = snap
+                .get("sequence-number")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
-            
-            let timestamp_ms = snap.get("timestamp-ms")
+
+            let timestamp_ms = snap
+                .get("timestamp-ms")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
-            
-            let manifest_list = snap.get("manifest-list")
+
+            let manifest_list = snap
+                .get("manifest-list")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            
-            let schema_id = snap.get("schema-id")
+
+            let schema_id = snap
+                .get("schema-id")
                 .and_then(|v| v.as_i64())
                 .map(|v| v as i32);
-            
+
             // Parse summary
             let mut additional_properties = HashMap::new();
             let operation = if let Some(summary) = snap.get("summary").and_then(|v| v.as_object()) {
-                let op = summary.get("operation")
+                let op = summary
+                    .get("operation")
                     .and_then(|v| v.as_str())
                     .unwrap_or("unknown")
                     .to_string();
-                
+
                 for (key, val) in summary {
                     if key != "operation" {
                         if let Some(s) = val.as_str() {
@@ -646,7 +719,7 @@ fn parse_snapshots(raw_metadata: &Value) -> Vec<penguin_core::table::Snapshot> {
             } else {
                 "unknown".to_string()
             };
-            
+
             snapshots.push(Snapshot {
                 snapshot_id,
                 parent_snapshot_id,
@@ -661,6 +734,6 @@ fn parse_snapshots(raw_metadata: &Value) -> Vec<penguin_core::table::Snapshot> {
             });
         }
     }
-    
+
     snapshots
 }

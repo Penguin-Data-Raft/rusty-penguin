@@ -1,9 +1,10 @@
 //! API Key authentication provider
 
 use async_trait::async_trait;
+
 use super::super::auth_provider::{
-    AuthError, AuthenticatedIdentity, CloudAuthProvider, Credentials,
-    ProviderMetadata, ProviderType, ApiKeyEntry,
+    ApiKeyEntry, AuthError, AuthenticatedIdentity, CloudAuthProvider, Credentials,
+    ProviderMetadata, ProviderType,
 };
 
 /// Simple API key authentication
@@ -24,10 +25,16 @@ impl CloudAuthProvider for ApiKeyProvider {
     }
 
     fn can_handle(&self, auth_type: &str) -> bool {
-        matches!(auth_type.to_lowercase().as_str(), "apikey" | "api-key" | "x-api-key")
+        matches!(
+            auth_type.to_lowercase().as_str(),
+            "apikey" | "api-key" | "x-api-key"
+        )
     }
 
-    async fn authenticate(&self, credentials: &Credentials) -> Result<AuthenticatedIdentity, AuthError> {
+    async fn authenticate(
+        &self,
+        credentials: &Credentials,
+    ) -> Result<AuthenticatedIdentity, AuthError> {
         let key = match credentials {
             Credentials::ApiKey(k) => k,
             _ => return Err(AuthError::InvalidCredentials),
@@ -54,12 +61,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_api_key_auth() {
-        let provider = ApiKeyProvider::new(vec![
-            ApiKeyEntry {
-                key: "secret-key-123".to_string(),
-                name: Some("test-key".to_string()),
-            },
-        ]);
+        let provider = ApiKeyProvider::new(vec![ApiKeyEntry {
+            key: "secret-key-123".to_string(),
+            name: Some("test-key".to_string()),
+        }]);
 
         // Valid key
         let result = provider

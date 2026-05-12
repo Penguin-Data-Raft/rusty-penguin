@@ -1577,7 +1577,8 @@ pub async fn ai_list_tools() {}
 /// Get catalog overview
 ///
 /// Returns a high-level overview of the entire catalog including all namespaces
-/// and the tables within each namespace. Use this to understand what data is available.
+/// and the tables within each namespace. Use this to understand what data is
+/// available.
 #[utoipa::path(
     get,
     path = "/api/v1/ai/catalog",
@@ -1655,7 +1656,8 @@ pub async fn ai_get_table_schema() {}
 /// Describe a table comprehensively
 ///
 /// Get a comprehensive description of a table including schema, partitioning,
-/// properties, and available branches. Best for understanding a specific table in detail.
+/// properties, and available branches. Best for understanding a specific table
+/// in detail.
 #[utoipa::path(
     get,
     path = "/api/v1/ai/describe/{namespace}/{table}",

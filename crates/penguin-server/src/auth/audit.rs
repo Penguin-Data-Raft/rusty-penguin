@@ -57,11 +57,11 @@
 //! }).await?;
 //! ```
 
+use std::{net::IpAddr, sync::Arc};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use sqlx::{FromRow, PgPool};
-use std::net::IpAddr;
-use std::sync::Arc;
 use thiserror::Error;
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -336,7 +336,12 @@ impl AuditEventBuilder {
         }
     }
 
-    pub fn user(mut self, id: impl Into<String>, email: Option<String>, name: Option<String>) -> Self {
+    pub fn user(
+        mut self,
+        id: impl Into<String>,
+        email: Option<String>,
+        name: Option<String>,
+    ) -> Self {
         self.event.user_id = Some(id.into());
         self.event.user_email = email;
         self.event.user_name = name;
@@ -508,9 +513,7 @@ impl Default for AuditConfig {
             batch_size: 100,
             flush_interval_ms: 1000,
             retention_days: 2555, // ~7 years (common compliance requirement)
-            exclude_actions: vec![
-                "system:health_check".to_string(),
-            ],
+            exclude_actions: vec!["system:health_check".to_string()],
         }
     }
 }
@@ -717,7 +720,11 @@ impl AuditLogger {
         }
 
         // Check exclusions
-        if self.config.exclude_actions.contains(&event.action.as_str().to_string()) {
+        if self
+            .config
+            .exclude_actions
+            .contains(&event.action.as_str().to_string())
+        {
             return Ok(());
         }
 
@@ -735,7 +742,11 @@ impl AuditLogger {
             return;
         }
 
-        if self.config.exclude_actions.contains(&event.action.as_str().to_string()) {
+        if self
+            .config
+            .exclude_actions
+            .contains(&event.action.as_str().to_string())
+        {
             return;
         }
 
@@ -790,7 +801,9 @@ impl AuditLogger {
         if params.client_ip.is_some() {
             query.push_str(&format!(" AND client_ip = ${}", bind_index));
             #[allow(unused_assignments)]
-            { bind_index += 1; }
+            {
+                bind_index += 1;
+            }
         }
 
         query.push_str(" ORDER BY timestamp DESC");
@@ -842,22 +855,17 @@ impl AuditLogger {
 
     /// Get audit entry by ID
     pub async fn get(&self, id: Uuid) -> AuditResult<Option<AuditEntry>> {
-        let entry = sqlx::query_as::<_, AuditEntry>(
-            "SELECT * FROM penguin_audit_log WHERE id = $1",
-        )
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
+        let entry =
+            sqlx::query_as::<_, AuditEntry>("SELECT * FROM penguin_audit_log WHERE id = $1")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
 
         Ok(entry)
     }
 
     /// Get recent entries for a user
-    pub async fn get_user_recent(
-        &self,
-        user_id: &str,
-        limit: i64,
-    ) -> AuditResult<Vec<AuditEntry>> {
+    pub async fn get_user_recent(&self, user_id: &str, limit: i64) -> AuditResult<Vec<AuditEntry>> {
         let entries = sqlx::query_as::<_, AuditEntry>(
             r#"
             SELECT * FROM penguin_audit_log 
@@ -901,11 +909,9 @@ impl AuditLogger {
     /// Count entries matching query
     pub async fn count(&self, _params: AuditQuery) -> AuditResult<i64> {
         // Simplified count query (TODO: implement full filtering)
-        let count: (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM penguin_audit_log",
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM penguin_audit_log")
+            .fetch_one(&self.pool)
+            .await?;
 
         Ok(count.0)
     }
@@ -916,15 +922,12 @@ impl AuditLogger {
             return Ok(0);
         }
 
-        let cutoff = chrono::Utc::now()
-            - chrono::Duration::days(self.config.retention_days as i64);
+        let cutoff = chrono::Utc::now() - chrono::Duration::days(self.config.retention_days as i64);
 
-        let result = sqlx::query(
-            "DELETE FROM penguin_audit_log WHERE timestamp < $1",
-        )
-        .bind(cutoff)
-        .execute(&self.pool)
-        .await?;
+        let result = sqlx::query("DELETE FROM penguin_audit_log WHERE timestamp < $1")
+            .bind(cutoff)
+            .execute(&self.pool)
+            .await?;
 
         let deleted = result.rows_affected();
         if deleted > 0 {
@@ -959,7 +962,11 @@ mod tests {
         let event = AuditEvent::builder(AuditAction::BranchCreate)
             .user("user-123", Some("alice@example.com".to_string()), None)
             .auth_method("oidc")
-            .resource("branch", Some("branch-456".to_string()), Some("feature/test".to_string()))
+            .resource(
+                "branch",
+                Some("branch-456".to_string()),
+                Some("feature/test".to_string()),
+            )
             .result(AuditOutcome::Success)
             .duration_ms(42)
             .build();
@@ -975,6 +982,8 @@ mod tests {
         let config = AuditConfig::default();
         assert!(config.enabled);
         assert_eq!(config.retention_days, 2555);
-        assert!(config.exclude_actions.contains(&"system:health_check".to_string()));
+        assert!(config
+            .exclude_actions
+            .contains(&"system:health_check".to_string()));
     }
 }

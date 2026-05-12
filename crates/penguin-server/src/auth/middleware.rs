@@ -45,6 +45,13 @@
 //!    AuthContext
 //! ```
 
+use std::{
+    collections::HashSet,
+    net::IpAddr,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
 use axum::{
     extract::{Request, State},
     http::{header::AUTHORIZATION, StatusCode},
@@ -53,16 +60,14 @@ use axum::{
 };
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
-use std::net::IpAddr;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::api_keys::ApiKeyManager;
-use super::audit::{AuditAction, AuditEvent, AuditLogger, AuditOutcome};
-use super::oidc::OidcAuthenticator;
-use super::rbac::{Permission, RbacAuthorizer};
+use super::{
+    api_keys::ApiKeyManager,
+    audit::{AuditAction, AuditEvent, AuditLogger, AuditOutcome},
+    oidc::OidcAuthenticator,
+    rbac::{Permission, RbacAuthorizer},
+};
 
 // ============================================================================
 // Auth Context (stored in request extensions)
@@ -242,7 +247,8 @@ impl IdentityCache {
         // Evict if over capacity (simple random eviction)
         if self.cache.len() >= self.max_entries {
             // Remove ~10% of entries
-            let to_remove: Vec<u64> = self.cache
+            let to_remove: Vec<u64> = self
+                .cache
                 .iter()
                 .take(self.max_entries / 10)
                 .map(|e| *e.key())
@@ -253,11 +259,14 @@ impl IdentityCache {
         }
 
         let key = Self::hash_token(token);
-        self.cache.insert(key, CachedIdentity {
-            identity,
-            permissions,
-            expires_at: Instant::now() + self.ttl,
-        });
+        self.cache.insert(
+            key,
+            CachedIdentity {
+                identity,
+                permissions,
+                expires_at: Instant::now() + self.ttl,
+            },
+        );
     }
 
     /// Clear expired entries
@@ -400,7 +409,7 @@ impl AuthState {
     fn is_public_path(&self, path: &str) -> bool {
         self.config.public_paths.iter().any(|p| {
             if p.ends_with('*') {
-                path.starts_with(&p[..p.len()-1])
+                path.starts_with(&p[..p.len() - 1])
             } else {
                 path == p
             }
@@ -568,7 +577,9 @@ async fn authenticate_bearer(
 
     // Validate with OIDC provider
     let oidc = state.oidc.as_ref().ok_or(AuthError::OidcNotConfigured)?;
-    let oidc_identity = oidc.authenticate(token).await
+    let oidc_identity = oidc
+        .authenticate(token)
+        .await
         .map_err(|e| AuthError::InvalidToken(e.to_string()))?;
 
     // Convert to our Identity type
@@ -581,13 +592,18 @@ async fn authenticate_bearer(
     };
 
     // Load permissions from RBAC
-    let effective = state.rbac.get_effective_permissions(&identity.id).await
+    let effective = state
+        .rbac
+        .get_effective_permissions(&identity.id)
+        .await
         .map_err(|e| AuthError::RbacError(e.to_string()))?;
 
     let permissions = Arc::new(effective.global_permissions);
 
     // Cache the result
-    state.cache.insert(token, identity.clone(), permissions.clone());
+    state
+        .cache
+        .insert(token, identity.clone(), permissions.clone());
 
     Ok((Some(identity), permissions, AuthMethod::Oidc))
 }
@@ -611,12 +627,21 @@ async fn authenticate_api_key(
             groups: vec![],
             is_service_account: true,
         };
-        return Ok((Some(identity), legacy.permissions.clone(), AuthMethod::LegacyApiKey));
+        return Ok((
+            Some(identity),
+            legacy.permissions.clone(),
+            AuthMethod::LegacyApiKey,
+        ));
     }
 
     // Validate with API key manager
-    let api_keys = state.api_keys.as_ref().ok_or(AuthError::ApiKeysNotConfigured)?;
-    let validated = api_keys.validate_key(key).await
+    let api_keys = state
+        .api_keys
+        .as_ref()
+        .ok_or(AuthError::ApiKeysNotConfigured)?;
+    let validated = api_keys
+        .validate_key(key)
+        .await
         .map_err(|e| AuthError::InvalidApiKey(e.to_string()))?;
 
     // Convert to Identity
@@ -632,8 +657,11 @@ async fn authenticate_api_key(
     let permissions = if !validated.role_ids.is_empty() {
         let mut all_perms = HashSet::new();
         for role_id in &validated.role_ids {
-            if let Some(role) = state.rbac.get_role(*role_id).await
-                .map_err(|e| AuthError::RbacError(e.to_string()))? 
+            if let Some(role) = state
+                .rbac
+                .get_role(*role_id)
+                .await
+                .map_err(|e| AuthError::RbacError(e.to_string()))?
             {
                 for perm_str in &role.permissions {
                     if let Some(perm) = Permission::from_str(perm_str) {
@@ -645,13 +673,18 @@ async fn authenticate_api_key(
         Arc::new(all_perms)
     } else {
         // Load from user's roles
-        let effective = state.rbac.get_effective_permissions(&validated.owner_id).await
+        let effective = state
+            .rbac
+            .get_effective_permissions(&validated.owner_id)
+            .await
             .map_err(|e| AuthError::RbacError(e.to_string()))?;
         Arc::new(effective.global_permissions)
     };
 
     // Cache the result
-    state.cache.insert(key, identity.clone(), permissions.clone());
+    state
+        .cache
+        .insert(key, identity.clone(), permissions.clone());
 
     Ok((Some(identity), permissions, AuthMethod::ApiKey))
 }
@@ -690,8 +723,13 @@ impl IntoResponse for AuthError {
             AuthError::MissingToken => (StatusCode::UNAUTHORIZED, "Missing authentication token"),
             AuthError::InvalidToken(_) => (StatusCode::UNAUTHORIZED, "Invalid token"),
             AuthError::InvalidApiKey(_) => (StatusCode::UNAUTHORIZED, "Invalid API key"),
-            AuthError::OidcNotConfigured => (StatusCode::INTERNAL_SERVER_ERROR, "Authentication not configured"),
-            AuthError::ApiKeysNotConfigured => (StatusCode::INTERNAL_SERVER_ERROR, "API keys not configured"),
+            AuthError::OidcNotConfigured => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Authentication not configured",
+            ),
+            AuthError::ApiKeysNotConfigured => {
+                (StatusCode::INTERNAL_SERVER_ERROR, "API keys not configured")
+            }
             AuthError::RbacError(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Authorization error"),
             AuthError::PermissionDenied => (StatusCode::FORBIDDEN, "Permission denied"),
         };
@@ -788,7 +826,10 @@ mod tests {
             is_service_account: false,
         };
 
-        let permissions = Arc::new(HashSet::from([Permission::TableRead, Permission::BranchCreate]));
+        let permissions = Arc::new(HashSet::from([
+            Permission::TableRead,
+            Permission::BranchCreate,
+        ]));
 
         // Insert
         cache.insert("token123", identity.clone(), permissions.clone());

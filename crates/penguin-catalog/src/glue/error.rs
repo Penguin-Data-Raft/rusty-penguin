@@ -100,7 +100,11 @@ impl std::error::Error for NotFoundError {}
 
 impl fmt::Display for NotFoundError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?} not found: {}", self.resource_type, self.resource_name)
+        write!(
+            f,
+            "{:?} not found: {}",
+            self.resource_type, self.resource_name
+        )
     }
 }
 
@@ -115,7 +119,11 @@ impl std::error::Error for AlreadyExistsError {}
 
 impl fmt::Display for AlreadyExistsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?} already exists: {}", self.resource_type, self.resource_name)
+        write!(
+            f,
+            "{:?} already exists: {}",
+            self.resource_type, self.resource_name
+        )
     }
 }
 
@@ -153,17 +161,26 @@ impl From<GlueError> for penguin_core::PenguinError {
     fn from(err: GlueError) -> Self {
         match err {
             GlueError::NotFound(e) => match e.resource_type {
-                ResourceType::Database => penguin_core::PenguinError::NamespaceNotFound(e.resource_name),
+                ResourceType::Database => {
+                    penguin_core::PenguinError::NamespaceNotFound(e.resource_name)
+                }
                 ResourceType::Table => penguin_core::PenguinError::TableNotFound(e.resource_name),
             },
-            GlueError::AlreadyExists(e) => {
-                penguin_core::PenguinError::Internal(format!("{:?} already exists: {}", e.resource_type, e.resource_name))
+            GlueError::AlreadyExists(e) => penguin_core::PenguinError::Internal(format!(
+                "{:?} already exists: {}",
+                e.resource_type, e.resource_name
+            )),
+            GlueError::AccessDenied(msg) => {
+                penguin_core::PenguinError::Internal(format!("Access denied: {}", msg))
             }
-            GlueError::AccessDenied(msg) => penguin_core::PenguinError::Internal(format!("Access denied: {}", msg)),
-            GlueError::InvalidInput(msg) => penguin_core::PenguinError::Internal(format!("Invalid input: {}", msg)),
+            GlueError::InvalidInput(msg) => {
+                penguin_core::PenguinError::Internal(format!("Invalid input: {}", msg))
+            }
             GlueError::MetadataParsing(msg) => penguin_core::PenguinError::InvalidMetadata(msg),
             GlueError::Config(e) => penguin_core::PenguinError::Configuration(e.to_string()),
-            GlueError::Sdk(e) => penguin_core::PenguinError::Internal(format!("AWS SDK error: {}", e)),
+            GlueError::Sdk(e) => {
+                penguin_core::PenguinError::Internal(format!("AWS SDK error: {}", e))
+            }
             GlueError::Io(e) => penguin_core::PenguinError::Io(e),
             GlueError::Json(e) => penguin_core::PenguinError::Serialization(e),
         }

@@ -2,11 +2,12 @@
 //!
 //! These tests verify the public API of the builder patterns.
 
-use penguin_core::builder::{
-    PartitionSpecBuilder, SchemaBuilder, SchemaFieldBuilder, TableMetadataBuilder,
-};
-use penguin_core::schema::IcebergType;
 use std::collections::HashMap;
+
+use penguin_core::{
+    builder::{PartitionSpecBuilder, SchemaBuilder, SchemaFieldBuilder, TableMetadataBuilder},
+    schema::IcebergType,
+};
 use uuid::Uuid;
 
 // ============================================================================
@@ -159,9 +160,7 @@ fn test_table_metadata_builder_full() {
         .add_optional_field(2, "ts", IcebergType::Timestamp)
         .build();
 
-    let partition_spec = PartitionSpecBuilder::new()
-        .add_day(2, "ts_day")
-        .build();
+    let partition_spec = PartitionSpecBuilder::new().add_day(2, "ts_day").build();
 
     let metadata = TableMetadataBuilder::new("s3://bucket/warehouse/db/events")
         .with_format_version(2)
@@ -183,7 +182,10 @@ fn test_table_metadata_builder_with_properties() {
 
     let mut properties = HashMap::new();
     properties.insert("write.format.default".to_string(), "parquet".to_string());
-    properties.insert("write.target-file-size-bytes".to_string(), "536870912".to_string());
+    properties.insert(
+        "write.target-file-size-bytes".to_string(),
+        "536870912".to_string(),
+    );
 
     let metadata = TableMetadataBuilder::new("s3://bucket/table")
         .with_schema(schema)

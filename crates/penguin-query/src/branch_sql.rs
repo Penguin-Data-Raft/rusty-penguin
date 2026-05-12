@@ -34,8 +34,9 @@
 //! SHOW BRANCHES ON namespace.table
 //! ```
 
-use regex::Regex;
 use std::sync::LazyLock;
+
+use regex::Regex;
 
 /// Result of parsing a SQL statement for branch operations.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,7 +59,8 @@ pub enum BranchSqlResult {
         branch_name: String,
         namespace: String,
         table: String,
-        /// Source for the branch - None means from main, Some(ref_name) from another branch, or snapshot_id
+        /// Source for the branch - None means from main, Some(ref_name) from
+        /// another branch, or snapshot_id
         source: BranchSource,
     },
 
@@ -70,16 +72,10 @@ pub enum BranchSqlResult {
     },
 
     /// SHOW BRANCHES statement.
-    ShowBranches {
-        namespace: String,
-        table: String,
-    },
+    ShowBranches { namespace: String, table: String },
 
     /// SHOW SNAPSHOTS statement.
-    ShowSnapshots {
-        namespace: String,
-        table: String,
-    },
+    ShowSnapshots { namespace: String, table: String },
 
     /// MERGE BRANCH statement.
     MergeBranch {
@@ -129,16 +125,13 @@ pub enum VersionRef {
 // Regex patterns for parsing
 static VERSION_AS_OF_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     // Matches: table_name VERSION AS OF 'branch_name' or VERSION AS OF 12345
-    Regex::new(
-        r"(?i)\b(\w+(?:\.\w+)?)\s+VERSION\s+AS\s+OF\s+(?:'([^']+)'|(\d+))"
-    ).unwrap()
+    Regex::new(r"(?i)\b(\w+(?:\.\w+)?)\s+VERSION\s+AS\s+OF\s+(?:'([^']+)'|(\d+))").unwrap()
 });
 
 // CREATE BRANCH branch_name ON namespace.table AS OF snapshot_id
 static CREATE_BRANCH_AS_OF_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)^\s*CREATE\s+BRANCH\s+(\w+)\s+ON\s+(\w+)\.(\w+)\s+AS\s+OF\s+(\d+)\s*;?\s*$"
-    ).unwrap()
+    Regex::new(r"(?i)^\s*CREATE\s+BRANCH\s+(\w+)\s+ON\s+(\w+)\.(\w+)\s+AS\s+OF\s+(\d+)\s*;?\s*$")
+        .unwrap()
 });
 
 // CREATE BRANCH branch_name ON namespace.table FROM [BRANCH] source_branch
@@ -151,51 +144,46 @@ static CREATE_BRANCH_FROM_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
 
 // CREATE BRANCH branch_name ON namespace.table (defaults to main)
 static CREATE_BRANCH_SIMPLE_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)^\s*CREATE\s+BRANCH\s+(\w+)\s+ON\s+(\w+)\.(\w+)\s*;?\s*$"
-    ).unwrap()
+    Regex::new(r"(?i)^\s*CREATE\s+BRANCH\s+(\w+)\s+ON\s+(\w+)\.(\w+)\s*;?\s*$").unwrap()
 });
 
 static DROP_BRANCH_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     // Matches: DROP BRANCH branch_name ON namespace.table
-    Regex::new(
-        r"(?i)^\s*DROP\s+BRANCH\s+(\w+)\s+ON\s+(\w+)\.(\w+)\s*;?\s*$"
-    ).unwrap()
+    Regex::new(r"(?i)^\s*DROP\s+BRANCH\s+(\w+)\s+ON\s+(\w+)\.(\w+)\s*;?\s*$").unwrap()
 });
 
 static SHOW_BRANCHES_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
-    // Matches: SHOW BRANCHES ON namespace.table or SHOW BRANCHES FOR namespace.table
-    Regex::new(
-        r"(?i)^\s*SHOW\s+BRANCHES\s+(?:ON|FOR)\s+(\w+)\.(\w+)\s*;?\s*$"
-    ).unwrap()
+    // Matches: SHOW BRANCHES ON namespace.table or SHOW BRANCHES FOR
+    // namespace.table
+    Regex::new(r"(?i)^\s*SHOW\s+BRANCHES\s+(?:ON|FOR)\s+(\w+)\.(\w+)\s*;?\s*$").unwrap()
 });
 
 static SHOW_SNAPSHOTS_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
-    // Matches: SHOW SNAPSHOTS ON namespace.table or SHOW SNAPSHOTS FOR namespace.table
-    Regex::new(
-        r"(?i)^\s*SHOW\s+SNAPSHOTS\s+(?:ON|FOR)\s+(\w+)\.(\w+)\s*;?\s*$"
-    ).unwrap()
+    // Matches: SHOW SNAPSHOTS ON namespace.table or SHOW SNAPSHOTS FOR
+    // namespace.table
+    Regex::new(r"(?i)^\s*SHOW\s+SNAPSHOTS\s+(?:ON|FOR)\s+(\w+)\.(\w+)\s*;?\s*$").unwrap()
 });
 
 // MERGE BRANCH source INTO target FOR namespace.table
 static MERGE_BRANCH_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^\s*MERGE\s+BRANCH\s+(\w+)\s+INTO\s+(\w+)\s+(?:FOR|ON)\s+(\w+)\.(\w+)\s*;?\s*$"
-    ).unwrap()
+        r"(?i)^\s*MERGE\s+BRANCH\s+(\w+)\s+INTO\s+(\w+)\s+(?:FOR|ON)\s+(\w+)\.(\w+)\s*;?\s*$",
+    )
+    .unwrap()
 });
 
 // FAST-FORWARD branch TO target_branch FOR namespace.table
 static FAST_FORWARD_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^\s*FAST[- ]?FORWARD\s+(\w+)\s+TO\s+(\w+)\s+(?:FOR|ON)\s+(\w+)\.(\w+)\s*;?\s*$"
-    ).unwrap()
+        r"(?i)^\s*FAST[- ]?FORWARD\s+(\w+)\s+TO\s+(\w+)\s+(?:FOR|ON)\s+(\w+)\.(\w+)\s*;?\s*$",
+    )
+    .unwrap()
 });
 
 // CHERRY-PICK snapshot_id TO branch FOR namespace.table
 static CHERRY_PICK_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)^\s*CHERRY[- ]?PICK\s+(\d+)\s+TO\s+(\w+)\s+(?:FOR|ON)\s+(\w+)\.(\w+)\s*;?\s*$"
-    ).unwrap()
+    Regex::new(r"(?i)^\s*CHERRY[- ]?PICK\s+(\d+)\s+TO\s+(\w+)\s+(?:FOR|ON)\s+(\w+)\.(\w+)\s*;?\s*$")
+        .unwrap()
 });
 
 /// Parse a SQL statement for branch operations.
@@ -318,14 +306,21 @@ mod tests {
     #[test]
     fn test_regular_query() {
         let result = parse_branch_sql("SELECT * FROM my_table");
-        assert_eq!(result, BranchSqlResult::RegularQuery("SELECT * FROM my_table".to_string()));
+        assert_eq!(
+            result,
+            BranchSqlResult::RegularQuery("SELECT * FROM my_table".to_string())
+        );
     }
 
     #[test]
     fn test_version_as_of_branch() {
         let result = parse_branch_sql("SELECT * FROM orders VERSION AS OF 'staging'");
         match result {
-            BranchSqlResult::VersionAsOf { sql, table, version } => {
+            BranchSqlResult::VersionAsOf {
+                sql,
+                table,
+                version,
+            } => {
                 assert_eq!(sql, "SELECT * FROM orders");
                 assert_eq!(table, "orders");
                 assert_eq!(version, VersionRef::RefName("staging".to_string()));
@@ -338,7 +333,11 @@ mod tests {
     fn test_version_as_of_snapshot() {
         let result = parse_branch_sql("SELECT * FROM orders VERSION AS OF 1234567890");
         match result {
-            BranchSqlResult::VersionAsOf { sql, table, version } => {
+            BranchSqlResult::VersionAsOf {
+                sql,
+                table,
+                version,
+            } => {
                 assert_eq!(sql, "SELECT * FROM orders");
                 assert_eq!(table, "orders");
                 assert_eq!(version, VersionRef::SnapshotId(1234567890));
@@ -351,7 +350,11 @@ mod tests {
     fn test_version_as_of_qualified_table() {
         let result = parse_branch_sql("SELECT * FROM prod.orders VERSION AS OF 'main'");
         match result {
-            BranchSqlResult::VersionAsOf { sql, table, version } => {
+            BranchSqlResult::VersionAsOf {
+                sql,
+                table,
+                version,
+            } => {
                 assert_eq!(sql, "SELECT * FROM prod.orders");
                 assert_eq!(table, "prod.orders");
                 assert_eq!(version, VersionRef::RefName("main".to_string()));
@@ -365,7 +368,12 @@ mod tests {
         // Test AS OF syntax
         let result = parse_branch_sql("CREATE BRANCH staging ON prod.orders AS OF 1234567890");
         match result {
-            BranchSqlResult::CreateBranch { branch_name, namespace, table, source } => {
+            BranchSqlResult::CreateBranch {
+                branch_name,
+                namespace,
+                table,
+                source,
+            } => {
                 assert_eq!(branch_name, "staging");
                 assert_eq!(namespace, "prod");
                 assert_eq!(table, "orders");
@@ -377,7 +385,12 @@ mod tests {
         // Test FROM syntax (without BRANCH keyword)
         let result = parse_branch_sql("CREATE BRANCH dev ON prod.orders FROM staging");
         match result {
-            BranchSqlResult::CreateBranch { branch_name, namespace, table, source } => {
+            BranchSqlResult::CreateBranch {
+                branch_name,
+                namespace,
+                table,
+                source,
+            } => {
                 assert_eq!(branch_name, "dev");
                 assert_eq!(namespace, "prod");
                 assert_eq!(table, "orders");
@@ -389,7 +402,12 @@ mod tests {
         // Test FROM BRANCH syntax (with BRANCH keyword)
         let result = parse_branch_sql("CREATE BRANCH hotfix ON prod.orders FROM BRANCH main");
         match result {
-            BranchSqlResult::CreateBranch { branch_name, namespace, table, source } => {
+            BranchSqlResult::CreateBranch {
+                branch_name,
+                namespace,
+                table,
+                source,
+            } => {
                 assert_eq!(branch_name, "hotfix");
                 assert_eq!(namespace, "prod");
                 assert_eq!(table, "orders");
@@ -401,7 +419,12 @@ mod tests {
         // Test simple syntax (defaults to main)
         let result = parse_branch_sql("CREATE BRANCH feature ON prod.orders");
         match result {
-            BranchSqlResult::CreateBranch { branch_name, namespace, table, source } => {
+            BranchSqlResult::CreateBranch {
+                branch_name,
+                namespace,
+                table,
+                source,
+            } => {
                 assert_eq!(branch_name, "feature");
                 assert_eq!(namespace, "prod");
                 assert_eq!(table, "orders");
@@ -415,7 +438,11 @@ mod tests {
     fn test_drop_branch() {
         let result = parse_branch_sql("DROP BRANCH staging ON prod.orders");
         match result {
-            BranchSqlResult::DropBranch { branch_name, namespace, table } => {
+            BranchSqlResult::DropBranch {
+                branch_name,
+                namespace,
+                table,
+            } => {
                 assert_eq!(branch_name, "staging");
                 assert_eq!(namespace, "prod");
                 assert_eq!(table, "orders");

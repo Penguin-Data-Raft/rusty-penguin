@@ -51,14 +51,22 @@
 //!     .await?;
 //! ```
 
-use crate::config::{Config, ServerConfig};
-use crate::server::PenguinServer;
+use std::sync::Arc;
+
 use anyhow::{Context, Result};
-use penguin_catalog::{memory::MemoryCatalog, glue::{GlueCatalogFactory, GlueCatalogConfig}, Catalog, CatalogConfig, TableDiscoveryService, StateStoreFactory, StateBackedCatalog};
+use penguin_catalog::{
+    glue::{GlueCatalogConfig, GlueCatalogFactory},
+    memory::MemoryCatalog,
+    Catalog, CatalogConfig, StateBackedCatalog, StateStoreFactory, TableDiscoveryService,
+};
 use penguin_query::QueryEngine;
 use penguin_storage::{FileIO, FileIOConfig};
-use std::sync::Arc;
-use tracing::{info, warn, error};
+use tracing::{error, info, warn};
+
+use crate::{
+    config::{Config, ServerConfig},
+    server::PenguinServer,
+};
 
 // ============================================================================
 // Server Factory
@@ -103,7 +111,8 @@ impl ServerFactory {
         info!("Initialized storage: {:?}", config.storage);
 
         // Create catalog based on configuration (may need file_io)
-        let catalog = Self::create_catalog(&config.catalog, &config.server, file_io.clone()).await?;
+        let catalog =
+            Self::create_catalog(&config.catalog, &config.server, file_io.clone()).await?;
         info!("Initialized catalog: {:?}", config.catalog);
 
         // Create query engine with FileIO for data access
@@ -119,13 +128,9 @@ impl ServerFactory {
         ));
 
         // Initialize server state
-        let server = Self::initialize_server(
-            catalog,
-            query_engine,
-            file_io,
-            discovery_service,
-            config,
-        ).await?;
+        let server =
+            Self::initialize_server(catalog, query_engine, file_io, discovery_service, config)
+                .await?;
 
         Ok(server)
     }
@@ -137,7 +142,8 @@ impl ServerFactory {
 
     /// Create a server with default configuration.
     ///
-    /// Uses in-memory catalog and local file storage at `/tmp/penguin-warehouse`.
+    /// Uses in-memory catalog and local file storage at
+    /// `/tmp/penguin-warehouse`.
     pub async fn default_server() -> Result<PenguinServer> {
         Self::from_config(Config::default_config()).await
     }
@@ -159,7 +165,11 @@ impl ServerFactory {
                     server_config.warehouse_path.clone(),
                 )))
             }
-            CatalogConfig::Rest { uri, credential: _, warehouse } => {
+            CatalogConfig::Rest {
+                uri,
+                credential: _,
+                warehouse,
+            } => {
                 // REST catalog is a CLIENT that connects to an external REST catalog server
                 // It does NOT implement the full Catalog trait - it's meant for proxy mode
                 // where Penguin forwards requests to another catalog.
@@ -167,8 +177,12 @@ impl ServerFactory {
                 // For standalone Penguin deployments, use:
                 // - `memory` for testing/development
                 // - `glue` for AWS deployments with Glue as the catalog
-                // - `statestore` for pure StateStore-backed catalog (PostgreSQL, Iceberg files, etc.)
-                info!("REST catalog client configured at: {} (warehouse: {:?})", uri, warehouse);
+                // - `statestore` for pure StateStore-backed catalog (PostgreSQL, Iceberg files,
+                //   etc.)
+                info!(
+                    "REST catalog client configured at: {} (warehouse: {:?})",
+                    uri, warehouse
+                );
                 warn!("╔══════════════════════════════════════════════════════════════════════════════╗");
                 warn!("║  ⚠️  REST CATALOG TYPE IS FOR PROXY MODE ONLY                                 ║");
                 warn!("╠══════════════════════════════════════════════════════════════════════════════╣");
@@ -199,57 +213,77 @@ impl ServerFactory {
                 ))
             }
             CatalogConfig::Sql { uri, warehouse } => {
-                // SQL catalog in Iceberg typically refers to JDBC-style catalog (like Hive Metastore).
-                // In Penguin, we recommend using StateStore with SQL backend instead.
+                // SQL catalog in Iceberg typically refers to JDBC-style catalog (like Hive
+                // Metastore). In Penguin, we recommend using StateStore with
+                // SQL backend instead.
                 //
                 // This provides a migration path: CatalogConfig::Sql is rewritten to use
                 // StateBackedCatalog with PostgreSQL StateStore.
-                info!("SQL catalog configured at: {} (warehouse: {})", uri, warehouse);
+                info!(
+                    "SQL catalog configured at: {} (warehouse: {})",
+                    uri, warehouse
+                );
                 info!("Creating StateBackedCatalog with PostgreSQL state store");
-                
+
                 let state_store_config = penguin_catalog::StateStoreConfig::Sql {
                     uri: uri.clone(),
                     pool_size: 10,
                     schema: "penguin_catalog".to_string(),
                 };
-                
-                let state_store = StateStoreFactory::create(state_store_config).await
+
+                let state_store = StateStoreFactory::create(state_store_config)
+                    .await
                     .map_err(|e| anyhow::anyhow!("Failed to create SQL state store: {}", e))?;
-                
+
                 let catalog = StateBackedCatalog::from_boxed(state_store, warehouse.clone());
                 info!("Successfully created StateBackedCatalog with PostgreSQL backend");
-                
+
                 Ok(Arc::new(catalog))
             }
-            CatalogConfig::Glue { region, catalog_id, warehouse, profile, auto_discover, state_store } => {
+            CatalogConfig::Glue {
+                region,
+                catalog_id,
+                warehouse,
+                profile,
+                auto_discover,
+                state_store,
+            } => {
                 info!("Creating AWS Glue catalog - region: {}, catalog_id: {:?}, warehouse: {}, auto_discover: {}, state_store: {:?}", 
                     region, catalog_id, warehouse, auto_discover, state_store.as_ref().map(|_| "configured"));
-                
+
                 let mut config_builder = GlueCatalogConfig::builder()
                     .region(region.clone())
                     .warehouse(warehouse.clone());
-                
+
                 if let Some(id) = catalog_id {
                     config_builder = config_builder.catalog_id(id.clone());
                 }
-                
+
                 if let Some(prof) = profile {
                     config_builder = config_builder.profile(prof.clone());
                 }
-                
-                let glue_config = config_builder.build()
+
+                let glue_config = config_builder
+                    .build()
                     .map_err(|e| anyhow::anyhow!("Failed to build Glue config: {}", e))?;
-                
+
                 // Create the catalog with FileIO and optionally StateStore
                 let catalog = if let Some(store_config) = state_store {
                     info!("Creating Glue catalog with StateStore for persistent branch state");
-                    let state_store = StateStoreFactory::create(store_config.clone()).await
-                        .map_err(|e| anyhow::anyhow!("Failed to create state store: {}", e))?;
-                    
-                    GlueCatalogFactory::new()
-                        .create_with_file_io_and_state_store(glue_config, file_io, Arc::from(state_store))
+                    let state_store = StateStoreFactory::create(store_config.clone())
                         .await
-                        .map_err(|e| anyhow::anyhow!("Failed to create Glue catalog with state store: {}", e))?
+                        .map_err(|e| anyhow::anyhow!("Failed to create state store: {}", e))?;
+
+                    GlueCatalogFactory::new()
+                        .create_with_file_io_and_state_store(
+                            glue_config,
+                            file_io,
+                            Arc::from(state_store),
+                        )
+                        .await
+                        .map_err(|e| {
+                            anyhow::anyhow!("Failed to create Glue catalog with state store: {}", e)
+                        })?
                 } else {
                     // ⚠️ LOUD WARNING: No persistent state store configured!
                     warn!("╔══════════════════════════════════════════════════════════════════════════════╗");
@@ -275,18 +309,22 @@ impl ServerFactory {
                     warn!("║        location: s3://your-bucket/warehouse/_penguin_state/                 ║");
                     warn!("║                                                                              ║");
                     warn!("╚══════════════════════════════════════════════════════════════════════════════╝");
-                    
+
                     GlueCatalogFactory::new()
                         .create_with_file_io(glue_config, file_io)
                         .await
                         .map_err(|e| anyhow::anyhow!("Failed to create Glue catalog: {}", e))?
                 };
-                
+
                 Ok(Arc::new(catalog))
             }
-            CatalogConfig::StateBacked { state_store, warehouse } => {
+            CatalogConfig::StateBacked {
+                state_store,
+                warehouse,
+            } => {
                 // StateBackedCatalog is a catalog that stores all metadata in a StateStore.
-                // This is the recommended catalog type for production without an external catalog.
+                // This is the recommended catalog type for production without an external
+                // catalog.
                 //
                 // Supported state stores:
                 // - SQL (PostgreSQL) - traditional RDBMS, best for multi-server deployments
@@ -294,14 +332,22 @@ impl ServerFactory {
                 // - Memory - in-memory only (development/testing)
                 // - DynamoDB - AWS serverless (planned)
                 // - CosmosDB - Azure serverless (planned)
-                info!("Creating StateBackedCatalog - warehouse: {}, state_store: {:?}", warehouse, state_store);
-                
-                let state_store_instance = StateStoreFactory::create(state_store.clone()).await
+                info!(
+                    "Creating StateBackedCatalog - warehouse: {}, state_store: {:?}",
+                    warehouse, state_store
+                );
+
+                let state_store_instance = StateStoreFactory::create(state_store.clone())
+                    .await
                     .map_err(|e| anyhow::anyhow!("Failed to create state store: {}", e))?;
-                
-                let catalog = StateBackedCatalog::from_boxed(state_store_instance, warehouse.clone());
-                info!("Successfully created StateBackedCatalog with {} backend", catalog.store_type());
-                
+
+                let catalog =
+                    StateBackedCatalog::from_boxed(state_store_instance, warehouse.clone());
+                info!(
+                    "Successfully created StateBackedCatalog with {} backend",
+                    catalog.store_type()
+                );
+
                 Ok(Arc::new(catalog))
             }
         }
@@ -309,8 +355,8 @@ impl ServerFactory {
 
     /// Create a FileIO instance based on configuration.
     fn create_file_io(config: &FileIOConfig) -> Result<Arc<FileIO>> {
-        let file_io = FileIO::from_config(config.clone())
-            .context("Failed to initialize file I/O")?;
+        let file_io =
+            FileIO::from_config(config.clone()).context("Failed to initialize file I/O")?;
         Ok(Arc::new(file_io))
     }
 
@@ -333,13 +379,16 @@ impl ServerFactory {
         let is_glue: bool = matches!(&config.catalog, CatalogConfig::Glue { .. });
 
         // Auto-discover tables on startup
-        // - For Glue: Skip S3 discovery (Glue is the source of truth) unless explicitly enabled
+        // - For Glue: Skip S3 discovery (Glue is the source of truth) unless explicitly
+        //   enabled
         // - For Memory/other: Scan S3 to find and register Iceberg tables
         let should_discover = match &config.catalog {
-            CatalogConfig::Glue { auto_discover, .. } => *auto_discover && config.server.auto_discover_tables,
+            CatalogConfig::Glue { auto_discover, .. } => {
+                *auto_discover && config.server.auto_discover_tables
+            }
             _ => config.server.auto_discover_tables,
         };
-        
+
         if should_discover {
             info!("Starting auto-discovery of Iceberg tables from storage...");
             match discovery_service.sync().await {
@@ -358,11 +407,15 @@ impl ServerFactory {
         }
 
         // Always refresh the query engine catalog at startup
-        // This loads namespaces and tables from the catalog into DataFusion for SQL queries
+        // This loads namespaces and tables from the catalog into DataFusion for SQL
+        // queries
         // - For Glue: Loads from AWS Glue Data Catalog
         // - For Memory: Loads tables registered via auto-discovery or programmatically
         let catalog_source = if is_glue { "Glue" } else { "Memory catalog" };
-        info!("Refreshing query engine catalog from {} for SQL support...", catalog_source);
+        info!(
+            "Refreshing query engine catalog from {} for SQL support...",
+            catalog_source
+        );
         match query_engine.refresh_catalog().await {
             Ok(_) => {
                 // Log what was loaded
@@ -476,11 +529,7 @@ impl ServerFactoryBuilder {
     }
 
     /// Use S3 storage.
-    pub fn with_s3_storage(
-        mut self,
-        bucket: impl Into<String>,
-        region: impl Into<String>,
-    ) -> Self {
+    pub fn with_s3_storage(mut self, bucket: impl Into<String>, region: impl Into<String>) -> Self {
         self.storage_config = FileIOConfig::S3 {
             bucket: bucket.into(),
             region: region.into(),
@@ -636,7 +685,10 @@ mod tests {
         assert!(!config.server.enable_sql_endpoint);
         assert!(!config.server.auto_discover_tables);
         assert_eq!(config.server.sync_interval_secs, Some(300));
-        assert_eq!(config.server.state_file, Some("/tmp/state.json".to_string()));
+        assert_eq!(
+            config.server.state_file,
+            Some("/tmp/state.json".to_string())
+        );
     }
 
     #[test]

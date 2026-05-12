@@ -1,23 +1,27 @@
 //! AI Agent API endpoints
 //!
-//! This module provides endpoints specifically designed for AI agents to interact with
-//! the Iceberg catalog. The endpoints are optimized for:
+//! This module provides endpoints specifically designed for AI agents to
+//! interact with the Iceberg catalog. The endpoints are optimized for:
 //! - Natural language tool descriptions
 //! - Structured, consistent JSON responses
 //! - Comprehensive schema introspection
 //! - Efficient catalog exploration
 
-use crate::server::AppState;
+use std::sync::Arc;
+
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
     Json,
 };
-use penguin_core::table::{RefType, TableMetadata};
-use penguin_core::types::{Namespace, TableIdentifier};
+use penguin_core::{
+    table::{RefType, TableMetadata},
+    types::{Namespace, TableIdentifier},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
+
+use crate::server::AppState;
 
 // Helper function to get the current schema from metadata
 fn get_current_schema(metadata: &TableMetadata) -> Option<&penguin_core::schema::Schema> {
@@ -115,8 +119,9 @@ pub struct FieldInfo {
 
 /// Get available AI agent tools/endpoints
 ///
-/// Returns a list of available tools that AI agents can use to interact with the catalog.
-/// Each tool includes a description, parameters, and example usage.
+/// Returns a list of available tools that AI agents can use to interact with
+/// the catalog. Each tool includes a description, parameters, and example
+/// usage.
 pub async fn list_tools() -> Json<Value> {
     let tools = vec![
         ToolDescription {
@@ -278,27 +283,19 @@ pub async fn list_tools() -> Json<Value> {
 pub async fn get_catalog_overview(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<CatalogOverview>, (StatusCode, Json<Value>)> {
-    let namespaces = state
-        .catalog
-        .list_namespaces(None)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": e.to_string()})),
-            )
-        })?;
+    let namespaces = state.catalog.list_namespaces(None).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": e.to_string()})),
+        )
+    })?;
 
     let mut namespace_summaries = Vec::new();
     let mut total_tables = 0;
 
     for ns in &namespaces {
-        let tables = state
-            .catalog
-            .list_tables(ns)
-            .await
-            .unwrap_or_default();
-        
+        let tables = state.catalog.list_tables(ns).await.unwrap_or_default();
+
         let table_names: Vec<String> = tables.iter().map(|t| t.name.clone()).collect();
         total_tables += table_names.len();
 
@@ -322,16 +319,12 @@ pub async fn list_tables(
     State(state): State<Arc<AppState>>,
     Query(params): Query<ListTablesQuery>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let namespaces = state
-        .catalog
-        .list_namespaces(None)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": e.to_string()})),
-            )
-        })?;
+    let namespaces = state.catalog.list_namespaces(None).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": e.to_string()})),
+        )
+    })?;
 
     let mut all_tables = Vec::new();
     let include_schema = params.include_schema.unwrap_or(false);
@@ -339,7 +332,7 @@ pub async fn list_tables(
 
     for ns in namespaces {
         let ns_name = ns.0.join(".");
-        
+
         // Apply namespace filter if provided
         if let Some(ref filter) = params.namespace {
             if !matches_glob(&ns_name, filter) {
@@ -347,11 +340,7 @@ pub async fn list_tables(
             }
         }
 
-        let tables = state
-            .catalog
-            .list_tables(&ns)
-            .await
-            .unwrap_or_default();
+        let tables = state.catalog.list_tables(&ns).await.unwrap_or_default();
 
         for table in tables {
             if all_tables.len() >= limit {
@@ -396,21 +385,17 @@ pub async fn get_table_schema(
     let ns = Namespace::from_str(&namespace);
     let table_id = TableIdentifier::new(ns, table.clone());
 
-    let metadata = state
-        .catalog
-        .load_table(&table_id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({
-                    "error": "Table not found",
-                    "details": e.to_string(),
-                    "namespace": namespace,
-                    "table": table
-                })),
-            )
-        })?;
+    let metadata = state.catalog.load_table(&table_id).await.map_err(|e| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "Table not found",
+                "details": e.to_string(),
+                "namespace": namespace,
+                "table": table
+            })),
+        )
+    })?;
 
     let schema = get_current_schema(&metadata).ok_or_else(|| {
         (
@@ -420,7 +405,7 @@ pub async fn get_table_schema(
     })?;
 
     let schema_info = schema_to_ai_format(schema);
-    
+
     // Generate a natural language summary
     let field_count = schema.fields.len();
     let field_summary: Vec<String> = schema
@@ -429,9 +414,13 @@ pub async fn get_table_schema(
         .take(5)
         .map(|f| format!("{} ({})", f.name, format_iceberg_type(&f.field_type)))
         .collect();
-    
+
     let summary = if field_count <= 5 {
-        format!("Table with {} columns: {}", field_count, field_summary.join(", "))
+        format!(
+            "Table with {} columns: {}",
+            field_count,
+            field_summary.join(", ")
+        )
     } else {
         format!(
             "Table with {} columns including: {}, and {} more",
@@ -460,23 +449,19 @@ pub async fn search_catalog(
     let search_term = params.q.to_lowercase();
     let limit = params.limit.unwrap_or(20);
 
-    let namespaces = state
-        .catalog
-        .list_namespaces(None)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": e.to_string()})),
-            )
-        })?;
+    let namespaces = state.catalog.list_namespaces(None).await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": e.to_string()})),
+        )
+    })?;
 
     let mut matching_namespaces = Vec::new();
     let mut matching_tables = Vec::new();
 
     for ns in namespaces {
         let ns_name = ns.0.join(".");
-        
+
         // Check if namespace matches
         if ns_name.to_lowercase().contains(&search_term) {
             matching_namespaces.push(json!({
@@ -486,11 +471,7 @@ pub async fn search_catalog(
         }
 
         // Search tables within namespace
-        let tables = state
-            .catalog
-            .list_tables(&ns)
-            .await
-            .unwrap_or_default();
+        let tables = state.catalog.list_tables(&ns).await.unwrap_or_default();
 
         for table in tables {
             if table.name.to_lowercase().contains(&search_term) {
@@ -530,19 +511,15 @@ pub async fn describe_table(
     let ns = Namespace::from_str(&namespace);
     let table_id = TableIdentifier::new(ns.clone(), table.clone());
 
-    let metadata = state
-        .catalog
-        .load_table(&table_id)
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({
-                    "error": "Table not found",
-                    "details": e.to_string()
-                })),
-            )
-        })?;
+    let metadata = state.catalog.load_table(&table_id).await.map_err(|e| {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "error": "Table not found",
+                "details": e.to_string()
+            })),
+        )
+    })?;
 
     // Get schema info
     let schema_info = get_current_schema(&metadata).map(|schema| {
@@ -585,7 +562,7 @@ pub async fn describe_table(
     // Get refs (branches and tags)
     let mut branches = Vec::new();
     let mut tags = Vec::new();
-    
+
     for (name, ref_info) in &metadata.refs {
         match ref_info.ref_type {
             RefType::Branch => branches.push(name.clone()),
@@ -619,12 +596,7 @@ pub async fn generate_sql_examples(
         .catalog
         .load_table(&table_id)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({"error": e.to_string()})),
-            )
-        })?;
+        .map_err(|e| (StatusCode::NOT_FOUND, Json(json!({"error": e.to_string()}))))?;
 
     let schema = get_current_schema(&metadata).ok_or_else(|| {
         (
@@ -635,40 +607,42 @@ pub async fn generate_sql_examples(
 
     let full_table_name = format!("{}.{}", namespace, table);
     let columns: Vec<&str> = schema.fields.iter().map(|f| f.name.as_str()).collect();
-    
+
     // Generate various SQL examples
     let select_all = format!("SELECT * FROM {} LIMIT 100;", full_table_name);
-    
+
     let select_columns = if columns.len() > 3 {
         format!(
             "SELECT {}, {} FROM {};",
-            columns[0],
-            columns[1],
-            full_table_name
+            columns[0], columns[1], full_table_name
         )
     } else {
         format!("SELECT {} FROM {};", columns.join(", "), full_table_name)
     };
 
     // Find a suitable column for filtering
-    let filter_example = schema.fields.iter().find(|f| {
-        matches!(
-            format_iceberg_type(&f.field_type).as_str(),
-            "string" | "int" | "long" | "date" | "timestamp"
-        )
-    }).map(|f| {
-        let filter_value = match format_iceberg_type(&f.field_type).as_str() {
-            "string" => format!("'example'"),
-            "int" | "long" => "100".to_string(),
-            "date" => "'2024-01-01'".to_string(),
-            "timestamp" | "timestamptz" => "'2024-01-01 00:00:00'".to_string(),
-            _ => "'value'".to_string(),
-        };
-        format!(
-            "SELECT * FROM {} WHERE {} = {};",
-            full_table_name, f.name, filter_value
-        )
-    });
+    let filter_example = schema
+        .fields
+        .iter()
+        .find(|f| {
+            matches!(
+                format_iceberg_type(&f.field_type).as_str(),
+                "string" | "int" | "long" | "date" | "timestamp"
+            )
+        })
+        .map(|f| {
+            let filter_value = match format_iceberg_type(&f.field_type).as_str() {
+                "string" => format!("'example'"),
+                "int" | "long" => "100".to_string(),
+                "date" => "'2024-01-01'".to_string(),
+                "timestamp" | "timestamptz" => "'2024-01-01 00:00:00'".to_string(),
+                _ => "'value'".to_string(),
+            };
+            format!(
+                "SELECT * FROM {} WHERE {} = {};",
+                full_table_name, f.name, filter_value
+            )
+        });
 
     // Find numeric columns for aggregation
     let numeric_col = schema.fields.iter().find(|f| {
@@ -742,7 +716,7 @@ fn schema_to_ai_format(schema: &penguin_core::schema::Schema) -> Value {
 
 fn format_iceberg_type(t: &penguin_core::schema::IcebergType) -> String {
     use penguin_core::schema::IcebergType;
-    
+
     match t {
         IcebergType::Boolean => "boolean".to_string(),
         IcebergType::Int => "int".to_string(),
@@ -767,12 +741,20 @@ fn format_iceberg_type(t: &penguin_core::schema::IcebergType) -> String {
         }
         IcebergType::List { element } => format!("list<{}>", format_iceberg_type(element)),
         IcebergType::Map { key, value } => {
-            format!("map<{}, {}>", format_iceberg_type(key), format_iceberg_type(value))
+            format!(
+                "map<{}, {}>",
+                format_iceberg_type(key),
+                format_iceberg_type(value)
+            )
         }
     }
 }
 
-fn generate_create_table_sql(namespace: &str, table: &str, schema: &penguin_core::schema::Schema) -> String {
+fn generate_create_table_sql(
+    namespace: &str,
+    table: &str,
+    schema: &penguin_core::schema::Schema,
+) -> String {
     let columns: Vec<String> = schema
         .fields
         .iter()
@@ -793,7 +775,7 @@ fn generate_create_table_sql(namespace: &str, table: &str, schema: &penguin_core
 
 fn iceberg_to_sql_type(t: &penguin_core::schema::IcebergType) -> String {
     use penguin_core::schema::IcebergType;
-    
+
     match t {
         IcebergType::Boolean => "BOOLEAN".to_string(),
         IcebergType::Int => "INTEGER".to_string(),

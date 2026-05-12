@@ -7,22 +7,27 @@
 //! - `RefCatalog` - branch/tag operations
 //! - `MergeCatalog` - merge/cherry-pick operations
 //!
-//! Since it implements all traits, it also satisfies the combined `Catalog` trait.
+//! Since it implements all traits, it also satisfies the combined `Catalog`
+//! trait.
 
-use crate::traits::{
-    NamespaceCatalog, TableCatalog, RefCatalog, MergeCatalog,
-    MergeStrategy, MergeResult, Conflict, SnapshotInfo,
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
 };
-use crate::operations::{BranchOperations, MergeOperations};
+
 use penguin_core::{
     schema::Schema,
     table::{PartitionSpec, RefType, Snapshot, SnapshotRef, SnapshotSummary, TableMetadata},
     types::{Namespace, Properties, TableIdentifier},
     PenguinError, Result,
 };
-use std::{
-    collections::HashMap,
-    sync::{Arc, RwLock},
+
+use crate::{
+    operations::{BranchOperations, MergeOperations},
+    traits::{
+        Conflict, MergeCatalog, MergeResult, MergeStrategy, NamespaceCatalog, RefCatalog,
+        SnapshotInfo, TableCatalog,
+    },
 };
 
 /// In-memory catalog implementation
@@ -168,8 +173,11 @@ impl TableCatalog for MemoryCatalog {
             parent_snapshot_id: None,
             sequence_number: 0,
             timestamp_ms: timestamp,
-            manifest_list: format!("/warehouse/{}/metadata/snap-{}-1.avro", 
-                identifier.fully_qualified_name(), snapshot_id),
+            manifest_list: format!(
+                "/warehouse/{}/metadata/snap-{}-1.avro",
+                identifier.fully_qualified_name(),
+                snapshot_id
+            ),
             summary: SnapshotSummary {
                 operation: "append".to_string(),
                 additional_properties: HashMap::new(),
@@ -189,11 +197,15 @@ impl TableCatalog for MemoryCatalog {
                 max_snapshot_age_ms: None,
             },
         );
-        
+
         let metadata = TableMetadata {
             format_version: 2,
             table_uuid: uuid::Uuid::new_v4(),
-            location: format!("{}/{}", self.warehouse_location, identifier.fully_qualified_name()),
+            location: format!(
+                "{}/{}",
+                self.warehouse_location,
+                identifier.fully_qualified_name()
+            ),
             last_sequence_number: 0,
             last_updated_ms: timestamp,
             last_column_id: schema.fields.iter().map(|f| f.id).max().unwrap_or(0),
@@ -312,20 +324,26 @@ impl RefCatalog for MemoryCatalog {
         // Resolve the snapshot ID from the source
         let snapshot_id = match &source {
             RefSource::SnapshotId(id) => *id,
-            RefSource::Ref(ref_name) => {
-                metadata.refs
-                    .get(ref_name)
-                    .map(|r| r.snapshot_id)
-                    .ok_or_else(|| PenguinError::Internal(format!(
+            RefSource::Ref(ref_name) => metadata
+                .refs
+                .get(ref_name)
+                .map(|r| r.snapshot_id)
+                .ok_or_else(|| {
+                    PenguinError::Internal(format!(
                         "Reference '{}' not found in table {}",
                         ref_name,
                         identifier.fully_qualified_name()
-                    )))?
-            }
+                    ))
+                })?,
         };
 
         // Verify snapshot exists (if there are any snapshots)
-        if !metadata.snapshots.is_empty() && !metadata.snapshots.iter().any(|s| s.snapshot_id == snapshot_id) {
+        if !metadata.snapshots.is_empty()
+            && !metadata
+                .snapshots
+                .iter()
+                .any(|s| s.snapshot_id == snapshot_id)
+        {
             return Err(PenguinError::Internal(format!(
                 "Snapshot {} not found in table {}",
                 snapshot_id,
@@ -364,20 +382,26 @@ impl RefCatalog for MemoryCatalog {
         // Resolve the snapshot ID from the source
         let snapshot_id = match &source {
             RefSource::SnapshotId(id) => *id,
-            RefSource::Ref(ref_name) => {
-                metadata.refs
-                    .get(ref_name)
-                    .map(|r| r.snapshot_id)
-                    .ok_or_else(|| PenguinError::Internal(format!(
+            RefSource::Ref(ref_name) => metadata
+                .refs
+                .get(ref_name)
+                .map(|r| r.snapshot_id)
+                .ok_or_else(|| {
+                    PenguinError::Internal(format!(
                         "Reference '{}' not found in table {}",
                         ref_name,
                         identifier.fully_qualified_name()
-                    )))?
-            }
+                    ))
+                })?,
         };
 
         // Verify snapshot exists (if there are any snapshots)
-        if !metadata.snapshots.is_empty() && !metadata.snapshots.iter().any(|s| s.snapshot_id == snapshot_id) {
+        if !metadata.snapshots.is_empty()
+            && !metadata
+                .snapshots
+                .iter()
+                .any(|s| s.snapshot_id == snapshot_id)
+        {
             return Err(PenguinError::Internal(format!(
                 "Snapshot {} not found in table {}",
                 snapshot_id,
@@ -426,17 +450,13 @@ impl RefCatalog for MemoryCatalog {
             .get(identifier)
             .ok_or_else(|| PenguinError::TableNotFound(identifier.fully_qualified_name()))?;
 
-        metadata
-            .refs
-            .get(ref_name)
-            .cloned()
-            .ok_or_else(|| {
-                PenguinError::Internal(format!(
-                    "Reference {} not found in table {}",
-                    ref_name,
-                    identifier.fully_qualified_name()
-                ))
-            })
+        metadata.refs.get(ref_name).cloned().ok_or_else(|| {
+            PenguinError::Internal(format!(
+                "Reference {} not found in table {}",
+                ref_name,
+                identifier.fully_qualified_name()
+            ))
+        })
     }
 
     async fn delete_ref(&self, identifier: &TableIdentifier, ref_name: &str) -> Result<()> {
@@ -474,7 +494,11 @@ impl RefCatalog for MemoryCatalog {
             .ok_or_else(|| PenguinError::TableNotFound(identifier.fully_qualified_name()))?;
 
         // Verify snapshot exists
-        if !metadata.snapshots.iter().any(|s| s.snapshot_id == to_snapshot_id) {
+        if !metadata
+            .snapshots
+            .iter()
+            .any(|s| s.snapshot_id == to_snapshot_id)
+        {
             return Err(PenguinError::Internal(format!(
                 "Snapshot {} not found in table {}",
                 to_snapshot_id,
@@ -565,9 +589,10 @@ impl MergeCatalog for MemoryCatalog {
             .clone();
 
         // Get target branch
-        let target_ref = metadata.refs.get(to_branch).ok_or_else(|| {
-            PenguinError::Internal(format!("Branch {} not found", to_branch))
-        })?;
+        let target_ref = metadata
+            .refs
+            .get(to_branch)
+            .ok_or_else(|| PenguinError::Internal(format!("Branch {} not found", to_branch)))?;
 
         if target_ref.ref_type != penguin_core::table::RefType::Branch {
             return Err(PenguinError::Internal(format!(
@@ -582,7 +607,7 @@ impl MergeCatalog for MemoryCatalog {
         new_snapshot.snapshot_id = new_snapshot_id;
         new_snapshot.parent_snapshot_id = Some(target_ref.snapshot_id);
         new_snapshot.timestamp_ms = chrono::Utc::now().timestamp_millis();
-        
+
         // Add cherry-pick info to summary
         new_snapshot.summary.additional_properties.insert(
             "cherry-picked-from".to_string(),
@@ -648,7 +673,11 @@ impl MergeCatalog for MemoryCatalog {
 
         let mut lineage = Vec::new();
         for snapshot_id in lineage_ids {
-            if let Some(snapshot) = metadata.snapshots.iter().find(|s| s.snapshot_id == snapshot_id) {
+            if let Some(snapshot) = metadata
+                .snapshots
+                .iter()
+                .find(|s| s.snapshot_id == snapshot_id)
+            {
                 lineage.push(SnapshotInfo {
                     snapshot_id: snapshot.snapshot_id,
                     parent_snapshot_id: snapshot.parent_snapshot_id,
@@ -662,10 +691,7 @@ impl MergeCatalog for MemoryCatalog {
         Ok(lineage)
     }
 
-    async fn cleanup_branches(
-        &self,
-        identifier: &TableIdentifier,
-    ) -> Result<Vec<String>> {
+    async fn cleanup_branches(&self, identifier: &TableIdentifier) -> Result<Vec<String>> {
         let mut tables = self.tables.write().unwrap();
         let metadata = tables
             .get_mut(identifier)
@@ -687,7 +713,11 @@ impl MergeCatalog for MemoryCatalog {
 
                 // Check max_ref_age_ms
                 if let Some(max_age_ms) = ref_data.max_ref_age_ms {
-                    if let Some(snapshot) = metadata.snapshots.iter().find(|s| s.snapshot_id == ref_data.snapshot_id) {
+                    if let Some(snapshot) = metadata
+                        .snapshots
+                        .iter()
+                        .find(|s| s.snapshot_id == ref_data.snapshot_id)
+                    {
                         let age_ms = now - snapshot.timestamp_ms;
                         if age_ms > max_age_ms {
                             return true;
@@ -719,10 +749,7 @@ mod tests {
         let ns = Namespace::from_str("test");
 
         // Create namespace
-        let result = catalog
-            .create_namespace(&ns, HashMap::new())
-            .await
-            .unwrap();
+        let result = catalog.create_namespace(&ns, HashMap::new()).await.unwrap();
         assert_eq!(result, ns);
 
         // Check exists

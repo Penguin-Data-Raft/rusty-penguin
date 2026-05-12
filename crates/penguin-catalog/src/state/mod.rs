@@ -1,7 +1,7 @@
 //! State Store Abstraction and Implementations
 //!
-//! This module defines the `StateStore` trait that abstracts catalog state persistence,
-//! along with implementations for various backend storage systems.
+//! This module defines the `StateStore` trait that abstracts catalog state
+//! persistence, along with implementations for various backend storage systems.
 //!
 //! # Supported Backends
 //!
@@ -45,21 +45,20 @@ mod iceberg;
 mod memory;
 mod postgres;
 
-pub use cached::{CachedStateStore, CacheStats, AsyncWriteConfig};
+use std::{sync::Arc, time::Duration};
+
+pub use cached::{AsyncWriteConfig, CacheStats, CachedStateStore};
 pub use fast_memory::FastMemoryStateStore;
 pub use iceberg::IcebergStateStore;
 pub use memory::MemoryStateStore;
-pub use postgres::PostgresStateStore;
-
 use penguin_core::{
     table::TableMetadata,
     types::{Namespace, Properties, TableIdentifier},
     Result,
 };
 use penguin_storage::FileIO;
+pub use postgres::PostgresStateStore;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
-use std::time::Duration;
 
 // ============================================================================
 // State Store Configuration
@@ -121,21 +120,24 @@ pub enum StateStoreConfig {
         format: StateFileFormat,
     },
 
-    /// Iceberg-based state store (serverless, uses existing S3/GCS/Azure storage)
+    /// Iceberg-based state store (serverless, uses existing S3/GCS/Azure
+    /// storage)
     ///
     /// This stores state as JSON files in your data lake storage, perfect for
     /// users who don't want to manage a PostgreSQL database.
     ///
     /// Supported storage backends:
     /// - **S3**: `s3://bucket/path/` (AWS, MinIO)
-    /// - **Azure Blob**: `az://container/path/` or `abfss://container@account.dfs.core.windows.net/path/`
+    /// - **Azure Blob**: `az://container/path/` or
+    ///   `abfss://container@account.dfs.core.windows.net/path/`
     /// - **GCS**: `gs://bucket/path/`
     ///
     /// For best performance, this is automatically wrapped in CachedStateStore:
     /// - Reads: microseconds (in-memory cache)
     /// - Writes: async to storage (non-blocking)
     ///
-    /// **Note**: Last-write-wins semantics. Use PostgreSQL for multi-server deployments.
+    /// **Note**: Last-write-wins semantics. Use PostgreSQL for multi-server
+    /// deployments.
     Iceberg {
         /// Base path for state files
         ///
@@ -147,26 +149,26 @@ pub enum StateStoreConfig {
         /// This should typically be inside your warehouse directory.
         /// The store will create a manifest.json and subdirectories for state.
         location: String,
-        
+
         // ====== S3 Options ======
         /// AWS profile (for S3) from ~/.aws/credentials
         #[serde(default)]
         profile: Option<String>,
-        
+
         /// AWS region (for S3, defaults to us-east-1)
         #[serde(default = "default_region")]
         region: String,
-        
+
         // ====== Azure Options ======
         /// Azure storage account name (for Azure Blob)
         #[serde(default)]
         azure_account: Option<String>,
-        
+
         /// Azure storage access key (for Azure Blob)
         /// Use environment variable in production: "${AZURE_STORAGE_KEY}"
         #[serde(default)]
         azure_access_key: Option<String>,
-        
+
         // ====== GCS Options ======
         /// GCS service account key path or JSON (for GCS)
         #[serde(default)]
@@ -412,18 +414,23 @@ impl StateStoreFactory {
     /// * `config` - State store configuration
     /// * `enable_cache` - Whether to wrap the store in a CachedStateStore
     pub async fn create_with_caching(
-        config: StateStoreConfig, 
-        enable_cache: bool
+        config: StateStoreConfig,
+        enable_cache: bool,
     ) -> Result<Box<dyn StateStore>> {
         let backing: Box<dyn StateStore> = match config {
             StateStoreConfig::Memory => {
                 tracing::info!("Creating in-memory state store (DashMap-backed)");
                 Box::new(FastMemoryStateStore::new())
             }
-            StateStoreConfig::Sql { uri, pool_size, schema } => {
+            StateStoreConfig::Sql {
+                uri,
+                pool_size,
+                schema,
+            } => {
                 tracing::info!(
                     "Creating PostgreSQL state store (pool_size: {}, schema: {})",
-                    pool_size, schema
+                    pool_size,
+                    schema
                 );
                 match PostgresStateStore::new(&uri, pool_size, &schema).await {
                     Ok(store) => Box::new(store),
@@ -434,7 +441,12 @@ impl StateStoreFactory {
                     }
                 }
             }
-            StateStoreConfig::DynamoDB { region, table_prefix, profile, endpoint_url } => {
+            StateStoreConfig::DynamoDB {
+                region,
+                table_prefix,
+                profile,
+                endpoint_url,
+            } => {
                 // TODO: Implement DynamoDB state store
                 tracing::warn!(
                     "DynamoDB state store not yet implemented (region: {}, prefix: {}, profile: {:?}, endpoint: {:?}), using memory",
@@ -442,7 +454,12 @@ impl StateStoreFactory {
                 );
                 Box::new(FastMemoryStateStore::new())
             }
-            StateStoreConfig::CosmosDB { endpoint, database, container, .. } => {
+            StateStoreConfig::CosmosDB {
+                endpoint,
+                database,
+                container,
+                ..
+            } => {
                 // TODO: Implement CosmosDB state store
                 tracing::warn!(
                     "CosmosDB state store not yet implemented (endpoint: {}, db: {}, container: {}), using memory",
@@ -450,7 +467,11 @@ impl StateStoreFactory {
                 );
                 Box::new(FastMemoryStateStore::new())
             }
-            StateStoreConfig::ObjectStorage { base_path, profile, format } => {
+            StateStoreConfig::ObjectStorage {
+                base_path,
+                profile,
+                format,
+            } => {
                 // TODO: Implement Object Storage state store
                 tracing::warn!(
                     "Object storage state store not yet implemented (path: {}, profile: {:?}, format: {:?}), using memory",
@@ -458,31 +479,32 @@ impl StateStoreFactory {
                 );
                 Box::new(FastMemoryStateStore::new())
             }
-            StateStoreConfig::Iceberg { 
-                location, 
-                profile, 
+            StateStoreConfig::Iceberg {
+                location,
+                profile,
                 region,
                 azure_account,
                 azure_access_key,
                 gcs_service_account_key,
             } => {
-                tracing::info!(
-                    "Creating Iceberg state store (location: {})",
-                    location
-                );
-                
+                tracing::info!("Creating Iceberg state store (location: {})", location);
+
                 // Determine storage type from location prefix and build appropriate FileIO
                 let file_io_config = if location.starts_with("s3://") {
                     // S3 storage (AWS, MinIO)
                     let without_scheme = &location[5..];
                     let bucket = without_scheme.split('/').next().unwrap_or("").to_string();
-                    
+
                     if bucket.is_empty() {
                         tracing::error!("Could not parse bucket from S3 location: {}", location);
                         return Ok(Box::new(FastMemoryStateStore::new()));
                     }
-                    
-                    tracing::info!("Using S3 storage for Iceberg state (bucket: {}, region: {})", bucket, region);
+
+                    tracing::info!(
+                        "Using S3 storage for Iceberg state (bucket: {}, region: {})",
+                        bucket,
+                        region
+                    );
                     penguin_storage::FileIOConfig::S3 {
                         region: region.clone(),
                         bucket,
@@ -490,14 +512,21 @@ impl StateStoreFactory {
                         secret_access_key: None,
                         profile: profile.clone(),
                     }
-                } else if location.starts_with("az://") || location.starts_with("abfs://") || location.starts_with("abfss://") {
+                } else if location.starts_with("az://")
+                    || location.starts_with("abfs://")
+                    || location.starts_with("abfss://")
+                {
                     // Azure Blob storage
                     let (account, container) = Self::parse_azure_location(&location)?;
-                    
+
                     // Use provided account or parsed account
                     let account = azure_account.clone().unwrap_or(account);
-                    
-                    tracing::info!("Using Azure Blob storage for Iceberg state (account: {}, container: {})", account, container);
+
+                    tracing::info!(
+                        "Using Azure Blob storage for Iceberg state (account: {}, container: {})",
+                        account,
+                        container
+                    );
                     penguin_storage::FileIOConfig::Azure {
                         account,
                         container,
@@ -507,12 +536,12 @@ impl StateStoreFactory {
                     // Google Cloud Storage
                     let without_scheme = &location[5..];
                     let bucket = without_scheme.split('/').next().unwrap_or("").to_string();
-                    
+
                     if bucket.is_empty() {
                         tracing::error!("Could not parse bucket from GCS location: {}", location);
                         return Ok(Box::new(FastMemoryStateStore::new()));
                     }
-                    
+
                     tracing::info!("Using GCS storage for Iceberg state (bucket: {})", bucket);
                     penguin_storage::FileIOConfig::Gcs {
                         bucket,
@@ -526,7 +555,7 @@ impl StateStoreFactory {
                     );
                     return Ok(Box::new(FastMemoryStateStore::new()));
                 };
-                
+
                 match FileIO::from_config(file_io_config) {
                     Ok(file_io) => {
                         let store = IcebergStateStore::new(Arc::new(file_io), location);
@@ -548,7 +577,10 @@ impl StateStoreFactory {
         // Wrap in cache for production performance
         // Don't cache FastMemoryStateStore (it's already in-memory and fast)
         if enable_cache && backing.store_type() != "fast-memory" {
-            tracing::info!("Wrapping {} store with in-memory cache", backing.store_type());
+            tracing::info!(
+                "Wrapping {} store with in-memory cache",
+                backing.store_type()
+            );
             let backing_arc: std::sync::Arc<dyn StateStore> = std::sync::Arc::from(backing);
             let cached: CachedStateStore = CachedStateStore::new_preloaded(backing_arc).await?;
             Ok(Box::new(cached))
@@ -556,18 +588,18 @@ impl StateStoreFactory {
             Ok(backing)
         }
     }
-    
+
     /// Create a state store with a pre-configured FileIO.
     ///
-    /// This is useful when you already have FileIO configured (e.g., from the server factory)
-    /// and want to reuse it for the Iceberg state store.
+    /// This is useful when you already have FileIO configured (e.g., from the
+    /// server factory) and want to reuse it for the Iceberg state store.
     pub async fn create_with_file_io(
         config: StateStoreConfig,
         file_io: Arc<FileIO>,
     ) -> Result<Box<dyn StateStore>> {
         Self::create_with_file_io_and_caching(config, file_io, true).await
     }
-    
+
     /// Create a state store with FileIO and optional caching.
     pub async fn create_with_file_io_and_caching(
         config: StateStoreConfig,
@@ -589,11 +621,14 @@ impl StateStoreFactory {
             // For other types, delegate to the regular factory
             other => return Self::create_with_caching(other, enable_cache).await,
         };
-        
+
         // Wrap in cache for production performance
         // Don't cache FastMemoryStateStore (it's already in-memory and fast)
         if enable_cache && backing.store_type() != "fast-memory" {
-            tracing::info!("Wrapping {} store with in-memory cache", backing.store_type());
+            tracing::info!(
+                "Wrapping {} store with in-memory cache",
+                backing.store_type()
+            );
             let backing_arc: std::sync::Arc<dyn StateStore> = std::sync::Arc::from(backing);
             let cached = CachedStateStore::new_preloaded(backing_arc).await?;
             Ok(Box::new(cached))
@@ -601,7 +636,7 @@ impl StateStoreFactory {
             Ok(backing)
         }
     }
-    
+
     /// Parse Azure Blob location to extract account and container.
     ///
     /// Supports multiple formats:
@@ -610,23 +645,27 @@ impl StateStoreFactory {
     /// - `abfss://container@account.dfs.core.windows.net/path`
     fn parse_azure_location(location: &str) -> Result<(String, String)> {
         use penguin_core::error::PenguinError;
-        
+
         if location.starts_with("az://") {
             // Format: az://container/path - account must be provided separately
             let without_scheme = &location[5..];
             let container = without_scheme.split('/').next().unwrap_or("").to_string();
             if container.is_empty() {
                 return Err(PenguinError::Configuration(
-                    "Could not parse container from az:// location".to_string()
+                    "Could not parse container from az:// location".to_string(),
                 ));
             }
             // Account will be filled from config
             Ok(("".to_string(), container))
         } else if location.starts_with("abfs://") || location.starts_with("abfss://") {
             // Format: abfs://container@account.dfs.core.windows.net/path
-            let scheme_len = if location.starts_with("abfss://") { 8 } else { 7 };
+            let scheme_len = if location.starts_with("abfss://") {
+                8
+            } else {
+                7
+            };
             let without_scheme = &location[scheme_len..];
-            
+
             // Split on @ to get container and account
             let parts: Vec<&str> = without_scheme.splitn(2, '@').collect();
             if parts.len() != 2 {
@@ -635,19 +674,19 @@ impl StateStoreFactory {
                     location
                 )));
             }
-            
+
             let container = parts[0].to_string();
             // Extract account from "account.dfs.core.windows.net/path"
             let account_part = parts[1].split('/').next().unwrap_or("");
             let account = account_part.split('.').next().unwrap_or("").to_string();
-            
+
             if container.is_empty() || account.is_empty() {
                 return Err(PenguinError::Configuration(format!(
                     "Could not parse container/account from Azure location: {}",
                     location
                 )));
             }
-            
+
             Ok((account, container))
         } else {
             Err(PenguinError::Configuration(format!(
@@ -664,8 +703,9 @@ impl StateStoreFactory {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::HashMap;
+
+    use super::*;
 
     // ========================================================================
     // StateStoreConfig Tests
@@ -688,14 +728,19 @@ mod tests {
             pool_size: 20,
             schema: "penguin".to_string(),
         };
-        
+
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("sql"));
         assert!(json.contains("postgresql"));
         assert!(json.contains("20"));
 
         let deserialized: StateStoreConfig = serde_json::from_str(&json).unwrap();
-        if let StateStoreConfig::Sql { uri, pool_size, schema } = deserialized {
+        if let StateStoreConfig::Sql {
+            uri,
+            pool_size,
+            schema,
+        } = deserialized
+        {
             assert_eq!(uri, "postgresql://user:pass@localhost/db");
             assert_eq!(pool_size, 20);
             assert_eq!(schema, "penguin");
@@ -708,8 +753,11 @@ mod tests {
     fn test_config_sql_defaults() {
         let json = r#"{"type": "sql", "uri": "sqlite:///test.db"}"#;
         let config: StateStoreConfig = serde_json::from_str(json).unwrap();
-        
-        if let StateStoreConfig::Sql { pool_size, schema, .. } = config {
+
+        if let StateStoreConfig::Sql {
+            pool_size, schema, ..
+        } = config
+        {
             assert_eq!(pool_size, 10); // default
             assert_eq!(schema, "penguin_catalog"); // default
         } else {
@@ -731,7 +779,13 @@ mod tests {
         assert!(json.contains("us-west-2"));
 
         let deserialized: StateStoreConfig = serde_json::from_str(&json).unwrap();
-        if let StateStoreConfig::DynamoDB { region, table_prefix, profile, endpoint_url } = deserialized {
+        if let StateStoreConfig::DynamoDB {
+            region,
+            table_prefix,
+            profile,
+            endpoint_url,
+        } = deserialized
+        {
             assert_eq!(region, "us-west-2");
             assert_eq!(table_prefix, "myapp_");
             assert_eq!(profile, Some("dev".to_string()));
@@ -772,7 +826,10 @@ mod tests {
         assert!(json.contains("avro"));
 
         let deserialized: StateStoreConfig = serde_json::from_str(&json).unwrap();
-        assert!(matches!(deserialized, StateStoreConfig::ObjectStorage { .. }));
+        assert!(matches!(
+            deserialized,
+            StateStoreConfig::ObjectStorage { .. }
+        ));
     }
 
     #[test]
@@ -780,7 +837,10 @@ mod tests {
         let json = r#"{"type": "objectstorage", "base_path": "s3://bucket/state"}"#;
         let config: StateStoreConfig = serde_json::from_str(json).unwrap();
 
-        if let StateStoreConfig::ObjectStorage { format, profile, .. } = config {
+        if let StateStoreConfig::ObjectStorage {
+            format, profile, ..
+        } = config
+        {
             assert!(matches!(format, StateFileFormat::Json)); // default
             assert!(profile.is_none());
         } else {
@@ -798,8 +858,11 @@ mod tests {
         props.insert("owner".to_string(), "test-user".to_string());
 
         let state = NamespaceState::new(props.clone());
-        
-        assert_eq!(state.properties.get("owner"), Some(&"test-user".to_string()));
+
+        assert_eq!(
+            state.properties.get("owner"),
+            Some(&"test-user".to_string())
+        );
         assert!(state.created_at > 0);
         assert_eq!(state.created_at, state.updated_at);
     }
@@ -807,10 +870,10 @@ mod tests {
     #[test]
     fn test_namespace_state_serialization() {
         let state = NamespaceState::new(HashMap::new());
-        
+
         let json = serde_json::to_string(&state).unwrap();
         let deserialized: NamespaceState = serde_json::from_str(&json).unwrap();
-        
+
         assert_eq!(deserialized.created_at, state.created_at);
         assert_eq!(deserialized.updated_at, state.updated_at);
     }
@@ -820,8 +883,8 @@ mod tests {
     // ========================================================================
 
     fn create_test_metadata() -> TableMetadata {
-        use penguin_core::schema::{Schema, SchemaField, IcebergType};
-        
+        use penguin_core::schema::{IcebergType, Schema, SchemaField};
+
         TableMetadata {
             format_version: 2,
             table_uuid: uuid::Uuid::new_v4(),
@@ -858,7 +921,7 @@ mod tests {
     fn test_table_state_new() {
         let metadata = create_test_metadata();
         let state = TableState::new(metadata);
-        
+
         assert!(!state.deleted);
         assert!(state.deleted_at.is_none());
         assert!(state.created_at > 0);
@@ -869,11 +932,11 @@ mod tests {
     fn test_table_state_soft_delete() {
         let metadata = create_test_metadata();
         let mut state = TableState::new(metadata);
-        
+
         assert!(!state.deleted);
-        
+
         state.soft_delete();
-        
+
         assert!(state.deleted);
         assert!(state.deleted_at.is_some());
         assert!(state.deleted_at.unwrap() >= state.created_at);
@@ -883,7 +946,7 @@ mod tests {
     fn test_table_state_can_purge_not_deleted() {
         let metadata = create_test_metadata();
         let state = TableState::new(metadata);
-        
+
         // Not deleted, cannot purge
         assert!(!state.can_purge(Duration::from_secs(0)));
     }
@@ -893,7 +956,7 @@ mod tests {
         let metadata = create_test_metadata();
         let mut state = TableState::new(metadata);
         state.soft_delete();
-        
+
         // Just deleted, 1 hour retention - cannot purge yet
         assert!(!state.can_purge(Duration::from_secs(3600)));
     }
@@ -903,7 +966,7 @@ mod tests {
         let metadata = create_test_metadata();
         let mut state = TableState::new(metadata);
         state.soft_delete();
-        
+
         // Zero retention, can purge immediately
         assert!(state.can_purge(Duration::from_secs(0)));
     }
@@ -912,10 +975,10 @@ mod tests {
     fn test_table_state_serialization() {
         let metadata = create_test_metadata();
         let state = TableState::new(metadata);
-        
+
         let json = serde_json::to_string(&state).unwrap();
         let deserialized: TableState = serde_json::from_str(&json).unwrap();
-        
+
         assert_eq!(deserialized.deleted, state.deleted);
         assert_eq!(deserialized.created_at, state.created_at);
         assert_eq!(deserialized.metadata.location, state.metadata.location);
@@ -928,7 +991,7 @@ mod tests {
     #[test]
     fn test_stats_default() {
         let stats = StateStoreStats::default();
-        
+
         assert_eq!(stats.namespace_count, 0);
         assert_eq!(stats.table_count, 0);
         assert_eq!(stats.deleted_table_count, 0);
@@ -943,7 +1006,7 @@ mod tests {
     async fn test_factory_creates_memory_store() {
         let config = StateStoreConfig::Memory;
         let store = StateStoreFactory::create(config).await.unwrap();
-        
+
         // Memory config creates FastMemoryStateStore
         assert_eq!(store.store_type(), "fast-memory");
         assert!(store.health_check().await.unwrap());
@@ -956,7 +1019,7 @@ mod tests {
             pool_size: 10,
             schema: "test".to_string(),
         };
-        
+
         // Should fall back to FastMemoryStateStore since PostgreSQL connection fails
         let store = StateStoreFactory::create(config).await.unwrap();
         assert_eq!(store.store_type(), "fast-memory");
@@ -970,7 +1033,7 @@ mod tests {
             profile: None,
             endpoint_url: None,
         };
-        
+
         // Not implemented yet, falls back to FastMemoryStateStore
         let store = StateStoreFactory::create(config).await.unwrap();
         assert_eq!(store.store_type(), "fast-memory");
@@ -1028,9 +1091,12 @@ mod tests {
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("iceberg"));
         assert!(json.contains("s3://"));
-        
+
         let deserialized: StateStoreConfig = serde_json::from_str(&json).unwrap();
-        if let StateStoreConfig::Iceberg { location, region, .. } = deserialized {
+        if let StateStoreConfig::Iceberg {
+            location, region, ..
+        } = deserialized
+        {
             assert_eq!(location, "s3://bucket/warehouse/_state/");
             assert_eq!(region, "us-west-2");
         } else {

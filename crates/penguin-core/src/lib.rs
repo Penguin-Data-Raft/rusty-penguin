@@ -15,8 +15,10 @@
 //! # Example
 //!
 //! ```rust
-//! use penguin_core::builder::{TableMetadataBuilder, SchemaBuilder};
-//! use penguin_core::schema::IcebergType;
+//! use penguin_core::{
+//!     builder::{SchemaBuilder, TableMetadataBuilder},
+//!     schema::IcebergType,
+//! };
 //!
 //! let schema = SchemaBuilder::new()
 //!     .add_required_field(1, "id", IcebergType::Long)
@@ -34,7 +36,5 @@ pub mod schema;
 pub mod table;
 pub mod types;
 
-pub use builder::{
-    PartitionSpecBuilder, SchemaBuilder, SchemaFieldBuilder, TableMetadataBuilder,
-};
+pub use builder::{PartitionSpecBuilder, SchemaBuilder, SchemaFieldBuilder, TableMetadataBuilder};
 pub use error::{PenguinError, Result};

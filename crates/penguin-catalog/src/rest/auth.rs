@@ -3,8 +3,9 @@
 //! This module provides various authentication mechanisms for connecting
 //! to REST catalogs. Each provider implements the `AuthProvider` trait.
 
-use async_trait::async_trait;
 use std::sync::Arc;
+
+use async_trait::async_trait;
 use tokio::sync::RwLock;
 
 /// Trait for authentication providers

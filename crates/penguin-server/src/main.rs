@@ -1,9 +1,10 @@
 //! Penguin Server - REST API and Query Interface
 
+use std::net::SocketAddr;
+
 use anyhow::Result;
 use clap::Parser;
 use penguin_server::ServerFactory;
-use std::net::SocketAddr;
 use tracing::{info, Level};
 use tracing_subscriber::FmtSubscriber;
 

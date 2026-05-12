@@ -1,18 +1,23 @@
 //! HTTP server implementation
 
-use crate::{api, config::Config, middleware::{AuthBuilder, AuthMiddlewareState, auth_middleware}};
-use crate::auth::api_keys::ApiKeyManager;
-use crate::auth::rbac::RbacAuthorizer;
+use std::{collections::HashMap, net::SocketAddr, sync::Arc};
+
 use anyhow::Result;
-use axum::{routing::get, Router, middleware as axum_middleware};
+use axum::{middleware as axum_middleware, routing::get, Router};
 use penguin_catalog::{Catalog, TableDiscoveryService};
 use penguin_query::QueryEngine;
 use penguin_storage::FileIO;
-use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 use tokio::sync::RwLock;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
+
+use crate::{
+    api,
+    auth::{api_keys::ApiKeyManager, rbac::RbacAuthorizer},
+    config::Config,
+    middleware::{auth_middleware, AuthBuilder, AuthMiddlewareState},
+};
 
 /// The main Penguin server.
 ///
@@ -55,13 +60,14 @@ impl PenguinServer {
     pub async fn serve(self, addr: SocketAddr) -> Result<()> {
         // Initialize API key manager and RBAC if database is configured
         let (api_key_manager, rbac) = self.init_auth_managers().await;
-        
+
         // Start periodic sync if configured
         if let Some(interval_secs) = self.config.server.sync_interval_secs {
             let discovery = self.discovery_service.clone();
             let state_file = self.config.server.state_file.clone();
             tokio::spawn(async move {
-                let mut interval = tokio::time::interval(std::time::Duration::from_secs(interval_secs));
+                let mut interval =
+                    tokio::time::interval(std::time::Duration::from_secs(interval_secs));
                 loop {
                     interval.tick().await;
                     tracing::info!("Running periodic table sync...");
@@ -91,9 +97,11 @@ impl PenguinServer {
 
         Ok(())
     }
-    
+
     /// Initialize the API key manager and RBAC authorizer from configuration
-    async fn init_auth_managers(&self) -> (Option<Arc<ApiKeyManager>>, Option<Arc<RbacAuthorizer>>) {
+    async fn init_auth_managers(
+        &self,
+    ) -> (Option<Arc<ApiKeyManager>>, Option<Arc<RbacAuthorizer>>) {
         // First, try explicit database_url in auth config
         let db_url = if let Some(url) = &self.config.auth.database_url {
             Some(url.clone())
@@ -101,12 +109,12 @@ impl PenguinServer {
             // Fall back to catalog's state_store database if it's SQL
             self.get_state_store_db_url()
         };
-        
+
         let Some(url) = db_url else {
             tracing::info!("No database configured for auth - using config-file keys only");
             return (None, None);
         };
-        
+
         // Create a shared connection pool
         let pool = match sqlx::postgres::PgPoolOptions::new()
             .max_connections(10)
@@ -119,7 +127,7 @@ impl PenguinServer {
                 return (None, None);
             }
         };
-        
+
         // Initialize API key manager
         let api_key_manager = match ApiKeyManager::new(pool.clone()).await {
             Ok(manager) => {
@@ -131,7 +139,7 @@ impl PenguinServer {
                 None
             }
         };
-        
+
         // Initialize RBAC authorizer
         let rbac = match RbacAuthorizer::new(pool).await {
             Ok(authorizer) => {
@@ -143,14 +151,14 @@ impl PenguinServer {
                 None
             }
         };
-        
+
         (api_key_manager, rbac)
     }
-    
+
     /// Try to get database URL from catalog's state_store config
     fn get_state_store_db_url(&self) -> Option<String> {
         use penguin_catalog::CatalogConfig;
-        
+
         match &self.config.catalog {
             CatalogConfig::Glue { state_store, .. } => {
                 if let Some(store_config) = state_store {
@@ -164,10 +172,14 @@ impl PenguinServer {
         None
     }
 
-    fn create_router(self, api_key_manager: Option<Arc<ApiKeyManager>>, rbac: Option<Arc<RbacAuthorizer>>) -> Router {
+    fn create_router(
+        self,
+        api_key_manager: Option<Arc<ApiKeyManager>>,
+        rbac: Option<Arc<RbacAuthorizer>>,
+    ) -> Router {
         // Clone config before moving it into state
         let auth_config = self.config.auth.clone();
-        
+
         let state = Arc::new(AppState {
             catalog: self.catalog,
             query_engine: self.query_engine,
@@ -318,86 +330,91 @@ impl PenguinServer {
         let auth_state = Arc::new(AuthMiddlewareState { auth_service });
 
         app.with_state(state)
-            .layer(axum_middleware::from_fn_with_state(auth_state, auth_middleware))
+            .layer(axum_middleware::from_fn_with_state(
+                auth_state,
+                auth_middleware,
+            ))
             .layer(CorsLayer::permissive())
             .layer(TraceLayer::new_for_http())
     }
 }
 
 fn build_auth_service(auth_config: &crate::config::AuthConfig) -> crate::middleware::AuthService {
-    use crate::middleware::{RoleTemplate, ApiKeyEntry, JwtProviderConfig};
-    
+    use crate::middleware::{ApiKeyEntry, JwtProviderConfig, RoleTemplate};
+
     let mut builder = AuthBuilder::new().enabled(auth_config.enabled);
 
-        // Add API keys
-        if !auth_config.api_keys.is_empty() {
-            let keys: Vec<ApiKeyEntry> = auth_config.api_keys
-                .iter()
-                .map(|k| ApiKeyEntry {
-                    key: k.key.clone(),
-                    name: k.name.clone(),
-                })
-                .collect();
-            builder = builder.with_api_keys(keys);
-        }
+    // Add API keys
+    if !auth_config.api_keys.is_empty() {
+        let keys: Vec<ApiKeyEntry> = auth_config
+            .api_keys
+            .iter()
+            .map(|k| ApiKeyEntry {
+                key: k.key.clone(),
+                name: k.name.clone(),
+            })
+            .collect();
+        builder = builder.with_api_keys(keys);
+    }
 
-        // Add JWT if configured
-        if let Some(jwt) = &auth_config.jwt {
-            let jwt_config = JwtProviderConfig {
-                secret: jwt.secret.clone(),
-                algorithm: jwt.algorithm.clone(),
-                issuer: jwt.issuer.clone(),
-                audience: jwt.audience.clone(),
-            };
-            match builder.with_jwt(jwt_config) {
-                Ok(b) => builder = b,
-                Err(e) => {
-                    tracing::warn!("Failed to configure JWT auth: {}", e);
-                    // Re-create builder since it was consumed
-                    builder = AuthBuilder::new().enabled(auth_config.enabled);
-                    // Re-add API keys if we had them
-                    if !auth_config.api_keys.is_empty() {
-                        let keys: Vec<ApiKeyEntry> = auth_config.api_keys
-                            .iter()
-                            .map(|k| ApiKeyEntry {
-                                key: k.key.clone(),
-                                name: k.name.clone(),
-                            })
-                            .collect();
-                        builder = builder.with_api_keys(keys);
-                    }
+    // Add JWT if configured
+    if let Some(jwt) = &auth_config.jwt {
+        let jwt_config = JwtProviderConfig {
+            secret: jwt.secret.clone(),
+            algorithm: jwt.algorithm.clone(),
+            issuer: jwt.issuer.clone(),
+            audience: jwt.audience.clone(),
+        };
+        match builder.with_jwt(jwt_config) {
+            Ok(b) => builder = b,
+            Err(e) => {
+                tracing::warn!("Failed to configure JWT auth: {}", e);
+                // Re-create builder since it was consumed
+                builder = AuthBuilder::new().enabled(auth_config.enabled);
+                // Re-add API keys if we had them
+                if !auth_config.api_keys.is_empty() {
+                    let keys: Vec<ApiKeyEntry> = auth_config
+                        .api_keys
+                        .iter()
+                        .map(|k| ApiKeyEntry {
+                            key: k.key.clone(),
+                            name: k.name.clone(),
+                        })
+                        .collect();
+                    builder = builder.with_api_keys(keys);
                 }
             }
         }
+    }
 
-        // Add user mappings
-        for user in &auth_config.users {
-            let role = match user.role.to_lowercase().as_str() {
-                "admin" => RoleTemplate::Admin,
-                "engineer" => RoleTemplate::Engineer,
-                "analyst" => RoleTemplate::Analyst,
-                _ => RoleTemplate::Viewer,
-            };
-            builder = match role {
-                RoleTemplate::Admin => builder.with_admin(&user.pattern),
-                RoleTemplate::Engineer => builder.with_engineer(&user.pattern, user.namespaces.clone()),
-                RoleTemplate::Analyst => builder.with_analyst(&user.pattern, user.namespaces.clone()),
-                _ => builder.with_viewer(&user.pattern, user.namespaces.clone()),
-            };
-        }
+    // Add user mappings
+    for user in &auth_config.users {
+        let role = match user.role.to_lowercase().as_str() {
+            "admin" => RoleTemplate::Admin,
+            "engineer" => RoleTemplate::Engineer,
+            "analyst" => RoleTemplate::Analyst,
+            _ => RoleTemplate::Viewer,
+        };
+        builder = match role {
+            RoleTemplate::Admin => builder.with_admin(&user.pattern),
+            RoleTemplate::Engineer => builder.with_engineer(&user.pattern, user.namespaces.clone()),
+            RoleTemplate::Analyst => builder.with_analyst(&user.pattern, user.namespaces.clone()),
+            _ => builder.with_viewer(&user.pattern, user.namespaces.clone()),
+        };
+    }
 
-        // Set default role
-        if let Some(ref default_role) = auth_config.default_role {
-            let role = match default_role.to_lowercase().as_str() {
-                "admin" => RoleTemplate::Admin,
-                "engineer" => RoleTemplate::Engineer,
-                "analyst" => RoleTemplate::Analyst,
-                _ => RoleTemplate::Viewer,
-            };
-            builder = builder.with_default_role(role);
-        }
+    // Set default role
+    if let Some(ref default_role) = auth_config.default_role {
+        let role = match default_role.to_lowercase().as_str() {
+            "admin" => RoleTemplate::Admin,
+            "engineer" => RoleTemplate::Engineer,
+            "analyst" => RoleTemplate::Analyst,
+            _ => RoleTemplate::Viewer,
+        };
+        builder = builder.with_default_role(role);
+    }
 
-        builder.deny_unmapped(auth_config.deny_unmapped).build()
+    builder.deny_unmapped(auth_config.deny_unmapped).build()
 }
 
 #[derive(Clone)]
@@ -407,7 +424,8 @@ pub struct AppState {
     pub file_io: Arc<FileIO>,
     pub discovery_service: Arc<TableDiscoveryService>,
     pub config: Config,
-    /// Tracks branch ownership: key = "namespace.table.branch", value = creator user_id
+    /// Tracks branch ownership: key = "namespace.table.branch", value = creator
+    /// user_id
     pub branch_owners: Arc<RwLock<HashMap<String, String>>>,
     /// API key manager for database-backed API keys
     pub api_key_manager: Option<Arc<ApiKeyManager>>,
@@ -417,14 +435,25 @@ pub struct AppState {
 
 impl AppState {
     /// Record a branch creation with owner
-    pub async fn record_branch_owner(&self, namespace: &str, table: &str, branch: &str, owner: &str) {
+    pub async fn record_branch_owner(
+        &self,
+        namespace: &str,
+        table: &str,
+        branch: &str,
+        owner: &str,
+    ) {
         let key = format!("{}.{}.{}", namespace, table, branch);
         let mut owners = self.branch_owners.write().await;
         owners.insert(key, owner.to_string());
     }
 
     /// Get the owner of a branch
-    pub async fn get_branch_owner(&self, namespace: &str, table: &str, branch: &str) -> Option<String> {
+    pub async fn get_branch_owner(
+        &self,
+        namespace: &str,
+        table: &str,
+        branch: &str,
+    ) -> Option<String> {
         let key = format!("{}.{}.{}", namespace, table, branch);
         let owners = self.branch_owners.read().await;
         owners.get(&key).cloned()

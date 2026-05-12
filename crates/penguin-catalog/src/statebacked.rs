@@ -53,20 +53,23 @@
 //! catalog.create_namespace(&ns, HashMap::new()).await?;
 //! ```
 
-use crate::operations::{BranchOperations, MergeOperations};
-use crate::state::{NamespaceState, StateStore, TableState};
-use crate::traits::{
-    Conflict, MergeCatalog, MergeResult, MergeStrategy, NamespaceCatalog, RefCatalog, RefSource,
-    SnapshotInfo, TableCatalog,
-};
+use std::{collections::HashMap, sync::Arc};
+
 use penguin_core::{
     schema::Schema,
     table::{PartitionSpec, RefType, Snapshot, SnapshotRef, SnapshotSummary, TableMetadata},
     types::{Namespace, Properties, TableIdentifier},
     PenguinError, Result,
 };
-use std::collections::HashMap;
-use std::sync::Arc;
+
+use crate::{
+    operations::{BranchOperations, MergeOperations},
+    state::{NamespaceState, StateStore, TableState},
+    traits::{
+        Conflict, MergeCatalog, MergeResult, MergeStrategy, NamespaceCatalog, RefCatalog,
+        RefSource, SnapshotInfo, TableCatalog,
+    },
+};
 
 /// Catalog implementation backed by a StateStore.
 ///
@@ -177,7 +180,9 @@ impl NamespaceCatalog for StateBackedCatalog {
 
         state.properties.extend(updates);
         state.updated_at = chrono::Utc::now().timestamp_millis();
-        self.state_store.put_namespace(namespace, state.clone()).await?;
+        self.state_store
+            .put_namespace(namespace, state.clone())
+            .await?;
         Ok(state.properties)
     }
 
@@ -511,7 +516,10 @@ impl RefCatalog for StateBackedCatalog {
 
         // Check if tag already exists
         if metadata.refs.contains_key(tag_name) {
-            return Err(PenguinError::Internal(format!("Tag {} already exists", tag_name)));
+            return Err(PenguinError::Internal(format!(
+                "Tag {} already exists",
+                tag_name
+            )));
         }
 
         let snapshot_ref = SnapshotRef::tag(snapshot_id);
@@ -522,10 +530,7 @@ impl RefCatalog for StateBackedCatalog {
         Ok(())
     }
 
-    async fn list_refs(
-        &self,
-        identifier: &TableIdentifier,
-    ) -> Result<Vec<(String, SnapshotRef)>> {
+    async fn list_refs(&self, identifier: &TableIdentifier) -> Result<Vec<(String, SnapshotRef)>> {
         let state = self
             .state_store
             .get_table(identifier)
@@ -702,13 +707,16 @@ impl MergeCatalog for StateBackedCatalog {
             .snapshots
             .iter()
             .find(|s| s.snapshot_id == from_snapshot_id)
-            .ok_or_else(|| PenguinError::Internal(format!("Snapshot {} not found", from_snapshot_id)))?
+            .ok_or_else(|| {
+                PenguinError::Internal(format!("Snapshot {} not found", from_snapshot_id))
+            })?
             .clone();
 
         // Get target branch
-        let target_ref = metadata.refs.get(to_branch).ok_or_else(|| {
-            PenguinError::Internal(format!("Branch {} not found", to_branch))
-        })?;
+        let target_ref = metadata
+            .refs
+            .get(to_branch)
+            .ok_or_else(|| PenguinError::Internal(format!("Branch {} not found", to_branch)))?;
 
         if target_ref.ref_type != RefType::Branch {
             return Err(PenguinError::Internal(format!(
@@ -807,7 +815,10 @@ impl MergeCatalog for StateBackedCatalog {
 
         let mut lineage = Vec::new();
         for snapshot_id in lineage_ids {
-            if let Some(snapshot) = metadata.snapshots.iter().find(|s| s.snapshot_id == snapshot_id)
+            if let Some(snapshot) = metadata
+                .snapshots
+                .iter()
+                .find(|s| s.snapshot_id == snapshot_id)
             {
                 lineage.push(SnapshotInfo {
                     snapshot_id: snapshot.snapshot_id,
@@ -895,10 +906,7 @@ mod tests {
         let ns = Namespace::from_str("test");
 
         // Create namespace
-        let result = catalog
-            .create_namespace(&ns, HashMap::new())
-            .await
-            .unwrap();
+        let result = catalog.create_namespace(&ns, HashMap::new()).await.unwrap();
         assert_eq!(result, ns);
 
         // Check exists

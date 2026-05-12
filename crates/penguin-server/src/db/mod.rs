@@ -4,4 +4,4 @@
 
 pub mod migrations;
 
-pub use migrations::{ensure_database, run_migrations, check_migrations, MigrationStatus};
+pub use migrations::{check_migrations, ensure_database, run_migrations, MigrationStatus};

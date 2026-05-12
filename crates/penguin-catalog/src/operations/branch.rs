@@ -3,9 +3,11 @@
 //! Business logic for branch and ref operations.
 //! This is independent of the storage backend.
 
-use crate::error::CatalogError;
-use penguin_core::table::{RefType, SnapshotRef, TableMetadata};
 use std::collections::{HashMap, HashSet};
+
+use penguin_core::table::{RefType, SnapshotRef, TableMetadata};
+
+use crate::error::CatalogError;
 
 /// Branch operations helper
 pub struct BranchOperations;
@@ -28,9 +30,10 @@ impl BranchOperations {
         // Get the source snapshot
         let snapshot_id = match source_ref {
             Some(ref_name) => {
-                let source = metadata.refs.get(ref_name).ok_or_else(|| {
-                    CatalogError::RefNotFound(ref_name.to_string())
-                })?;
+                let source = metadata
+                    .refs
+                    .get(ref_name)
+                    .ok_or_else(|| CatalogError::RefNotFound(ref_name.to_string()))?;
                 source.snapshot_id
             }
             None => {
@@ -45,10 +48,9 @@ impl BranchOperations {
         };
 
         // Create the new branch
-        metadata.refs.insert(
-            branch_name.to_string(),
-            SnapshotRef::branch(snapshot_id),
-        );
+        metadata
+            .refs
+            .insert(branch_name.to_string(), SnapshotRef::branch(snapshot_id));
 
         Ok(())
     }
@@ -68,15 +70,15 @@ impl BranchOperations {
         }
 
         // Get the source snapshot
-        let source = metadata.refs.get(source_ref).ok_or_else(|| {
-            CatalogError::RefNotFound(source_ref.to_string())
-        })?;
+        let source = metadata
+            .refs
+            .get(source_ref)
+            .ok_or_else(|| CatalogError::RefNotFound(source_ref.to_string()))?;
 
         // Create the tag
-        metadata.refs.insert(
-            tag_name.to_string(),
-            SnapshotRef::tag(source.snapshot_id),
-        );
+        metadata
+            .refs
+            .insert(tag_name.to_string(), SnapshotRef::tag(source.snapshot_id));
 
         Ok(())
     }
@@ -89,13 +91,14 @@ impl BranchOperations {
         // Cannot drop main branch
         if branch_name == "main" {
             return Err(CatalogError::InvalidInput(
-                "Cannot drop the main branch".to_string()
+                "Cannot drop the main branch".to_string(),
             ));
         }
 
-        let existing = metadata.refs.get(branch_name).ok_or_else(|| {
-            CatalogError::RefNotFound(branch_name.to_string())
-        })?;
+        let existing = metadata
+            .refs
+            .get(branch_name)
+            .ok_or_else(|| CatalogError::RefNotFound(branch_name.to_string()))?;
 
         if existing.ref_type != RefType::Branch {
             return Err(CatalogError::InvalidInput(format!(
@@ -109,13 +112,11 @@ impl BranchOperations {
     }
 
     /// Drop a tag
-    pub fn drop_tag(
-        metadata: &mut TableMetadata,
-        tag_name: &str,
-    ) -> Result<(), CatalogError> {
-        let existing = metadata.refs.get(tag_name).ok_or_else(|| {
-            CatalogError::RefNotFound(tag_name.to_string())
-        })?;
+    pub fn drop_tag(metadata: &mut TableMetadata, tag_name: &str) -> Result<(), CatalogError> {
+        let existing = metadata
+            .refs
+            .get(tag_name)
+            .ok_or_else(|| CatalogError::RefNotFound(tag_name.to_string()))?;
 
         if existing.ref_type != RefType::Tag {
             return Err(CatalogError::InvalidInput(format!(
@@ -131,13 +132,11 @@ impl BranchOperations {
     /// Get the lineage (history) of a branch
     ///
     /// Returns the list of snapshot IDs from newest to oldest
-    pub fn get_lineage(
-        metadata: &TableMetadata,
-        ref_name: &str,
-    ) -> Result<Vec<i64>, CatalogError> {
-        let snapshot_ref = metadata.refs.get(ref_name).ok_or_else(|| {
-            CatalogError::RefNotFound(ref_name.to_string())
-        })?;
+    pub fn get_lineage(metadata: &TableMetadata, ref_name: &str) -> Result<Vec<i64>, CatalogError> {
+        let snapshot_ref = metadata
+            .refs
+            .get(ref_name)
+            .ok_or_else(|| CatalogError::RefNotFound(ref_name.to_string()))?;
 
         let mut lineage = Vec::new();
         let mut current_id = Some(snapshot_ref.snapshot_id);
@@ -164,9 +163,7 @@ impl BranchOperations {
         branch_a: &str,
         branch_b: &str,
     ) -> Result<Option<i64>, CatalogError> {
-        let lineage_a: HashSet<i64> = Self::get_lineage(metadata, branch_a)?
-            .into_iter()
-            .collect();
+        let lineage_a: HashSet<i64> = Self::get_lineage(metadata, branch_a)?.into_iter().collect();
 
         let lineage_b = Self::get_lineage(metadata, branch_b)?;
 
@@ -239,11 +236,8 @@ impl BranchOperations {
 
     /// Cleanup orphaned branches (branches with no valid snapshot)
     pub fn cleanup_orphan_refs(metadata: &mut TableMetadata) -> Vec<String> {
-        let valid_snapshots: HashSet<i64> = metadata
-            .snapshots
-            .iter()
-            .map(|s| s.snapshot_id)
-            .collect();
+        let valid_snapshots: HashSet<i64> =
+            metadata.snapshots.iter().map(|s| s.snapshot_id).collect();
 
         let orphaned: Vec<String> = metadata
             .refs
@@ -265,10 +259,12 @@ impl BranchOperations {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use penguin_core::table::{Snapshot, SnapshotSummary};
     use std::collections::HashMap;
+
+    use penguin_core::table::{Snapshot, SnapshotSummary};
     use uuid::Uuid;
+
+    use super::*;
 
     fn create_test_metadata() -> TableMetadata {
         let mut refs = HashMap::new();

@@ -3,9 +3,9 @@
 //! Provides a builder pattern for constructing REST catalog configurations
 //! with validation and sensible defaults.
 
+use std::{collections::HashMap, time::Duration};
+
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::time::Duration;
 
 /// Configuration for connecting to a REST catalog
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,9 +41,7 @@ pub enum AuthConfig {
     None,
 
     /// Bearer token authentication
-    Bearer {
-        token: String,
-    },
+    Bearer { token: String },
 
     /// OAuth2 client credentials flow
     OAuth2 {
@@ -318,9 +316,7 @@ mod tests {
 
     #[test]
     fn test_builder_invalid_uri() {
-        let result = RestCatalogConfig::builder()
-            .uri("not-a-valid-uri")
-            .build();
+        let result = RestCatalogConfig::builder().uri("not-a-valid-uri").build();
         assert!(result.is_err());
     }
 }

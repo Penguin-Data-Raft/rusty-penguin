@@ -8,8 +8,10 @@
 //! ## Building a Schema
 //!
 //! ```rust
-//! use penguin_core::builder::{SchemaBuilder, SchemaFieldBuilder};
-//! use penguin_core::schema::IcebergType;
+//! use penguin_core::{
+//!     builder::{SchemaBuilder, SchemaFieldBuilder},
+//!     schema::IcebergType,
+//! };
 //!
 //! let schema = SchemaBuilder::new()
 //!     .with_schema_id(1)
@@ -17,14 +19,14 @@
 //!         SchemaFieldBuilder::new(1, "id")
 //!             .with_type(IcebergType::Long)
 //!             .required()
-//!             .build()
+//!             .build(),
 //!     )
 //!     .add_field(
 //!         SchemaFieldBuilder::new(2, "name")
 //!             .with_type(IcebergType::String)
 //!             .optional()
 //!             .with_doc("User's name")
-//!             .build()
+//!             .build(),
 //!     )
 //!     .build();
 //! ```
@@ -32,8 +34,10 @@
 //! ## Building TableMetadata
 //!
 //! ```rust
-//! use penguin_core::builder::{TableMetadataBuilder, SchemaBuilder};
-//! use penguin_core::schema::IcebergType;
+//! use penguin_core::{
+//!     builder::{SchemaBuilder, TableMetadataBuilder},
+//!     schema::IcebergType,
+//! };
 //!
 //! let schema = SchemaBuilder::new()
 //!     .with_schema_id(0)
@@ -47,15 +51,19 @@
 //!     .build();
 //! ```
 
-use crate::error::{PenguinError, Result};
-use crate::schema::{IcebergType, Schema, SchemaField};
-use crate::table::{
-    MetadataLogEntry, PartitionField, PartitionSpec, Snapshot, SnapshotLogEntry,
-    SnapshotRef, SortOrder, TableMetadata, Transform,
-};
-use crate::types::Properties;
 use std::collections::HashMap;
+
 use uuid::Uuid;
+
+use crate::{
+    error::{PenguinError, Result},
+    schema::{IcebergType, Schema, SchemaField},
+    table::{
+        MetadataLogEntry, PartitionField, PartitionSpec, Snapshot, SnapshotLogEntry, SnapshotRef,
+        SortOrder, TableMetadata, Transform,
+    },
+    types::Properties,
+};
 
 // ============================================================================
 // Schema Field Builder
@@ -669,7 +677,11 @@ impl TableMetadataBuilder {
         }
 
         // Validate current schema exists
-        if !self.schemas.iter().any(|s| s.schema_id == self.current_schema_id) {
+        if !self
+            .schemas
+            .iter()
+            .any(|s| s.schema_id == self.current_schema_id)
+        {
             return Err(PenguinError::InvalidMetadata(format!(
                 "Current schema ID {} not found in schemas",
                 self.current_schema_id
@@ -677,7 +689,11 @@ impl TableMetadataBuilder {
         }
 
         // Validate partition spec exists
-        if !self.partition_specs.iter().any(|p| p.spec_id == self.default_spec_id) {
+        if !self
+            .partition_specs
+            .iter()
+            .any(|p| p.spec_id == self.default_spec_id)
+        {
             return Err(PenguinError::InvalidMetadata(format!(
                 "Default partition spec ID {} not found in partition specs",
                 self.default_spec_id
@@ -762,7 +778,10 @@ mod tests {
         assert_eq!(spec.spec_id, 1);
         assert_eq!(spec.fields.len(), 2);
         assert!(matches!(spec.fields[0].transform, Transform::Day));
-        assert!(matches!(spec.fields[1].transform, Transform::Bucket { n: 16 }));
+        assert!(matches!(
+            spec.fields[1].transform,
+            Transform::Bucket { n: 16 }
+        ));
     }
 
     #[test]

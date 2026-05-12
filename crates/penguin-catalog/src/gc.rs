@@ -22,9 +22,10 @@
 //! - Purge: Metadata removed, files cleaned up (if configured)
 //! ```
 
+use std::time::Duration;
+
 use penguin_core::{types::TableIdentifier, Result};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
 
 // ============================================================================
 // Garbage Collector Trait
@@ -92,11 +93,7 @@ pub trait GarbageCollector: Send + Sync {
     /// # Arguments
     /// * `files` - List of orphaned files to delete
     /// * `dry_run` - If true, only report what would be deleted
-    async fn delete_orphaned_files(
-        &self,
-        files: Vec<OrphanedFile>,
-        dry_run: bool,
-    ) -> Result<u64>;
+    async fn delete_orphaned_files(&self, files: Vec<OrphanedFile>, dry_run: bool) -> Result<u64>;
 }
 
 // ============================================================================

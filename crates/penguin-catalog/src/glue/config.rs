@@ -86,7 +86,9 @@ impl GlueCatalogConfigBuilder {
     /// Build the configuration
     pub fn build(self) -> Result<GlueCatalogConfig, ConfigError> {
         let region = self.region.ok_or(ConfigError::MissingField("region"))?;
-        let warehouse = self.warehouse.ok_or(ConfigError::MissingField("warehouse"))?;
+        let warehouse = self
+            .warehouse
+            .ok_or(ConfigError::MissingField("warehouse"))?;
 
         // Validate warehouse is an S3 path
         if !warehouse.starts_with("s3://") && !warehouse.starts_with("s3a://") {
@@ -155,7 +157,10 @@ mod tests {
         assert_eq!(config.warehouse, "s3a://data-lake/iceberg");
         assert_eq!(config.catalog_id, Some("123456789012".to_string()));
         assert_eq!(config.profile, Some("production".to_string()));
-        assert_eq!(config.endpoint_url, Some("http://localhost:4566".to_string()));
+        assert_eq!(
+            config.endpoint_url,
+            Some("http://localhost:4566".to_string())
+        );
         assert!(config.skip_metadata_location_validation);
     }
 
@@ -172,9 +177,7 @@ mod tests {
 
     #[test]
     fn test_builder_missing_warehouse() {
-        let result = GlueCatalogConfig::builder()
-            .region("us-east-1")
-            .build();
+        let result = GlueCatalogConfig::builder().region("us-east-1").build();
 
         assert!(result.is_err());
         let err = result.unwrap_err();

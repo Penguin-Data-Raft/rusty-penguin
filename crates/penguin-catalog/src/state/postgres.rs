@@ -5,15 +5,18 @@
 //!
 //! # Features
 //!
-//! - **Connection Pooling**: Uses `sqlx` with configurable pool size for high concurrency
+//! - **Connection Pooling**: Uses `sqlx` with configurable pool size for high
+//!   concurrency
 //! - **Automatic Migrations**: Creates schema and tables on first connection
-//! - **Soft Deletes**: Tables are marked deleted with timestamps for garbage collection
+//! - **Soft Deletes**: Tables are marked deleted with timestamps for garbage
+//!   collection
 //! - **Transaction Support**: Atomic operations for consistency
 //!
 //! # Performance
 //!
-//! For maximum performance, wrap this store with [`CachedStateStore`] which provides
-//! microsecond reads from an in-memory cache with write-through to PostgreSQL.
+//! For maximum performance, wrap this store with [`CachedStateStore`] which
+//! provides microsecond reads from an in-memory cache with write-through to
+//! PostgreSQL.
 //!
 //! # Example
 //!
@@ -29,13 +32,14 @@
 //!
 //! [`CachedStateStore`]: super::CachedStateStore
 
-use super::{NamespaceState, StateStore, StateStoreStats, StateTransaction, TableState};
 use penguin_core::{
     types::{Namespace, TableIdentifier},
     PenguinError, Result,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use tracing::{debug, info, instrument, trace, warn};
+
+use super::{NamespaceState, StateStore, StateStoreStats, StateTransaction, TableState};
 
 // ============================================================================
 // PostgreSQL State Store
@@ -78,7 +82,8 @@ impl PostgresStateStore {
     ///
     /// # Arguments
     ///
-    /// * `uri` - PostgreSQL connection URI (e.g., `postgresql://user:pass@localhost:5432/db`)
+    /// * `uri` - PostgreSQL connection URI (e.g.,
+    ///   `postgresql://user:pass@localhost:5432/db`)
     /// * `pool_size` - Maximum number of connections in the pool
     /// * `schema` - Schema name for tables (e.g., `penguin_catalog`)
     ///
@@ -101,13 +106,15 @@ impl PostgresStateStore {
     #[instrument(skip(uri), fields(pool_size = pool_size, schema = schema))]
     pub async fn new(uri: &str, pool_size: u32, schema: &str) -> Result<Self> {
         info!("Connecting to PostgreSQL (pool_size: {pool_size}, schema: {schema})");
-        
+
         let pool = PgPoolOptions::new()
             .max_connections(pool_size)
             .acquire_timeout(std::time::Duration::from_secs(5))
             .connect(uri)
             .await
-            .map_err(|e| PenguinError::Storage(format!("Failed to connect to PostgreSQL: {}", e)))?;
+            .map_err(|e| {
+                PenguinError::Storage(format!("Failed to connect to PostgreSQL: {}", e))
+            })?;
 
         let store = Self {
             pool,
@@ -121,9 +128,11 @@ impl PostgresStateStore {
         Ok(store)
     }
 
-    /// Initializes the database schema, creating tables and indexes if they don't exist.
+    /// Initializes the database schema, creating tables and indexes if they
+    /// don't exist.
     ///
-    /// This is called automatically by [`new()`] and is idempotent - safe to call multiple times.
+    /// This is called automatically by [`new()`] and is idempotent - safe to
+    /// call multiple times.
     ///
     /// # Schema Structure
     ///
@@ -158,7 +167,9 @@ impl PostgresStateStore {
         sqlx::query(&create_namespaces)
             .execute(&self.pool)
             .await
-            .map_err(|e| PenguinError::Storage(format!("Failed to create namespaces table: {}", e)))?;
+            .map_err(|e| {
+                PenguinError::Storage(format!("Failed to create namespaces table: {}", e))
+            })?;
 
         // Create tables table
         let create_tables = format!(
@@ -254,13 +265,8 @@ impl StateStore for PostgresStateStore {
                     .await
             }
             None => {
-                let query = format!(
-                    "SELECT namespace_key FROM {}.namespaces",
-                    self.schema
-                );
-                sqlx::query(&query)
-                    .fetch_all(&self.pool)
-                    .await
+                let query = format!("SELECT namespace_key FROM {}.namespaces", self.schema);
+                sqlx::query(&query).fetch_all(&self.pool).await
             }
         };
 
@@ -322,11 +328,10 @@ impl StateStore for PostgresStateStore {
     #[instrument(skip(self, state), fields(namespace = %namespace))]
     async fn put_namespace(&self, namespace: &Namespace, state: NamespaceState) -> Result<()> {
         let key = Self::namespace_key(namespace);
-        let properties = serde_json::to_value(&state.properties)
-            .map_err(|e| {
-                warn!("Failed to serialize namespace properties: {e}");
-                PenguinError::Storage(format!("Failed to serialize properties: {e}"))
-            })?;
+        let properties = serde_json::to_value(&state.properties).map_err(|e| {
+            warn!("Failed to serialize namespace properties: {e}");
+            PenguinError::Storage(format!("Failed to serialize properties: {e}"))
+        })?;
 
         let query = format!(
             r#"
@@ -439,8 +444,8 @@ impl StateStore for PostgresStateStore {
                 let created_at: i64 = row.get("created_at");
                 let updated_at: i64 = row.get("updated_at");
 
-                let metadata: penguin_core::table::TableMetadata = serde_json::from_value(metadata_json)
-                    .map_err(|e: serde_json::Error| {
+                let metadata: penguin_core::table::TableMetadata =
+                    serde_json::from_value(metadata_json).map_err(|e: serde_json::Error| {
                         warn!("Failed to parse metadata for {key}: {e}");
                         PenguinError::Storage(format!("Failed to parse metadata: {e}"))
                     })?;
@@ -466,9 +471,9 @@ impl StateStore for PostgresStateStore {
         let key: String = Self::table_key(identifier);
         let ns_key: String = Self::namespace_key(&identifier.namespace);
         let table_name: String = identifier.name.clone();
-        
-        let metadata: serde_json::Value = serde_json::to_value(&state.metadata)
-            .map_err(|e: serde_json::Error| {
+
+        let metadata: serde_json::Value =
+            serde_json::to_value(&state.metadata).map_err(|e: serde_json::Error| {
                 warn!("Failed to serialize metadata for {key}: {e}");
                 PenguinError::Storage(format!("Failed to serialize metadata: {e}"))
             })?;
@@ -544,8 +549,8 @@ impl StateStore for PostgresStateStore {
     }
 
     async fn begin_transaction(&self) -> Result<Box<dyn StateTransaction>> {
-        // For now, return no-op. Full transaction support requires more complex handling.
-        // In production, you'd want to use sqlx transactions.
+        // For now, return no-op. Full transaction support requires more complex
+        // handling. In production, you'd want to use sqlx transactions.
         Ok(Box::new(PostgresTransaction {
             // Would hold the actual sqlx::Transaction here
         }))
@@ -566,13 +571,11 @@ impl StateStore for PostgresStateStore {
     }
 
     async fn stats(&self) -> Result<StateStoreStats> {
-        let ns_count: i64 = sqlx::query_scalar(&format!(
-            "SELECT COUNT(*) FROM {}.namespaces",
-            self.schema
-        ))
-        .fetch_one(&self.pool)
-        .await
-        .unwrap_or(0);
+        let ns_count: i64 =
+            sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {}.namespaces", self.schema))
+                .fetch_one(&self.pool)
+                .await
+                .unwrap_or(0);
 
         let table_count: i64 = sqlx::query_scalar(&format!(
             "SELECT COUNT(*) FROM {}.tables WHERE deleted = false",
@@ -607,8 +610,9 @@ impl StateStore for PostgresStateStore {
 ///
 /// # TODO
 ///
-/// Implement full transaction support using `sqlx::Transaction<'static, Postgres>`.
-/// This requires careful lifetime management and connection handling.
+/// Implement full transaction support using `sqlx::Transaction<'static,
+/// Postgres>`. This requires careful lifetime management and connection
+/// handling.
 struct PostgresTransaction {
     // Would hold sqlx::Transaction<'static, Postgres> for real impl
 }
@@ -633,10 +637,11 @@ impl StateTransaction for PostgresTransaction {
 impl PostgresStateStore {
     /// Purge soft-deleted tables older than the retention period.
     ///
-    /// This is for garbage collection - call periodically from a background task.
+    /// This is for garbage collection - call periodically from a background
+    /// task.
     pub async fn purge_deleted(&self, retention_ms: i64) -> Result<u64> {
         let cutoff = chrono::Utc::now().timestamp_millis() - retention_ms;
-        
+
         let query = format!(
             "DELETE FROM {}.tables WHERE deleted = true AND deleted_at < $1",
             self.schema

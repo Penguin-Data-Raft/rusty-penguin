@@ -2,8 +2,9 @@
 //!
 //! SQL query execution engine built on [Apache DataFusion](https://arrow.apache.org/datafusion/).
 //!
-//! This crate provides the query execution layer for Penguin, enabling SQL queries
-//! against Iceberg tables stored in S3, GCS, Azure, or local filesystem.
+//! This crate provides the query execution layer for Penguin, enabling SQL
+//! queries against Iceberg tables stored in S3, GCS, Azure, or local
+//! filesystem.
 //!
 //! ## Features
 //!

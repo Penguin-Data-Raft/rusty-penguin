@@ -168,7 +168,11 @@ impl std::error::Error for ConfigError {}
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Invalid configuration for '{}': {}", self.field, self.message)
+        write!(
+            f,
+            "Invalid configuration for '{}': {}",
+            self.field, self.message
+        )
     }
 }
 
@@ -202,7 +206,9 @@ pub struct SerdeError {
 
 impl std::error::Error for SerdeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.source.as_ref().map(|e| e.as_ref() as &(dyn std::error::Error + 'static))
+        self.source
+            .as_ref()
+            .map(|e| e.as_ref() as &(dyn std::error::Error + 'static))
     }
 }
 

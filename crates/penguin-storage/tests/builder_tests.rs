@@ -2,8 +2,9 @@
 //!
 //! These tests verify the public API of the storage builders.
 
-use penguin_storage::{FileIOBuilder, FileIOConfig, ParquetReaderBuilder};
 use std::sync::Arc;
+
+use penguin_storage::{FileIOBuilder, FileIOConfig, ParquetReaderBuilder};
 
 // ============================================================================
 // FileIOBuilder Integration Tests
@@ -24,7 +25,10 @@ fn test_file_io_builder_local_filesystem() {
 fn test_file_io_builder_s3_configuration() {
     // This test verifies the builder API without actually connecting to S3
     let _builder = FileIOBuilder::s3("my-bucket", "us-east-1")
-        .with_credentials("AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
+        .with_credentials(
+            "AKIAIOSFODNN7EXAMPLE",
+            "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        )
         .with_endpoint("http://localhost:9000")
         .with_path_style_access(true)
         .with_session_token("session-token");
@@ -114,9 +118,7 @@ fn test_parquet_reader_builder_with_batch_size() {
 #[test]
 fn test_parquet_reader_builder_with_limit() {
     let schema = Arc::new(arrow_schema::Schema::empty());
-    let reader = ParquetReaderBuilder::new(schema)
-        .with_limit(10000)
-        .build();
+    let reader = ParquetReaderBuilder::new(schema).with_limit(10000).build();
 
     assert_eq!(reader.limit(), Some(10000));
 }

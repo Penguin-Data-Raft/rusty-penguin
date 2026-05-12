@@ -1,8 +1,9 @@
 //! Schema definitions and utilities
 
-use crate::error::Result;
 use arrow_schema::{DataType, Field, Schema as ArrowSchema};
 use serde::{Deserialize, Serialize};
+
+use crate::error::Result;
 
 /// Iceberg schema representation
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,18 +31,30 @@ pub enum IcebergType {
     Long,
     Float,
     Double,
-    Decimal { precision: u8, scale: u8 },
+    Decimal {
+        precision: u8,
+        scale: u8,
+    },
     Date,
     Time,
     Timestamp,
     Timestamptz,
     String,
     Uuid,
-    Fixed { length: usize },
+    Fixed {
+        length: usize,
+    },
     Binary,
-    Struct { fields: Vec<SchemaField> },
-    List { element: Box<IcebergType> },
-    Map { key: Box<IcebergType>, value: Box<IcebergType> },
+    Struct {
+        fields: Vec<SchemaField>,
+    },
+    List {
+        element: Box<IcebergType>,
+    },
+    Map {
+        key: Box<IcebergType>,
+        value: Box<IcebergType>,
+    },
 }
 
 impl Schema {
@@ -74,9 +87,10 @@ impl IcebergType {
             }
             IcebergType::Date => Ok(DataType::Date32),
             IcebergType::Time => Ok(DataType::Time64(arrow_schema::TimeUnit::Microsecond)),
-            IcebergType::Timestamp => {
-                Ok(DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, None))
-            }
+            IcebergType::Timestamp => Ok(DataType::Timestamp(
+                arrow_schema::TimeUnit::Microsecond,
+                None,
+            )),
             IcebergType::Timestamptz => Ok(DataType::Timestamp(
                 arrow_schema::TimeUnit::Microsecond,
                 Some("UTC".into()),

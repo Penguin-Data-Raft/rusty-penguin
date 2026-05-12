@@ -1,5 +1,7 @@
 //! Parquet file reading and writing utilities
 
+use std::sync::Arc;
+
 use arrow::record_batch::RecordBatch;
 use arrow_schema::Schema as ArrowSchema;
 use parquet::{
@@ -7,7 +9,6 @@ use parquet::{
     file::properties::WriterProperties,
 };
 use penguin_core::{PenguinError, Result};
-use std::sync::Arc;
 use tokio::io::AsyncWrite;
 
 /// Parquet reader for Iceberg data files
@@ -63,7 +64,7 @@ impl ParquetReader {
     /// Read a Parquet file from bytes
     pub async fn read_batches(&self, data: bytes::Bytes) -> Result<Vec<RecordBatch>> {
         use std::io::Cursor;
-        
+
         let cursor = Cursor::new(data);
         let reader = ParquetRecordBatchStreamBuilder::new(cursor)
             .await
@@ -95,15 +96,17 @@ impl<W: AsyncWrite + Unpin + Send> ParquetWriter<W> {
     /// Create a new Parquet writer
     pub fn new(writer: W, schema: Arc<ArrowSchema>) -> Result<Self> {
         let props = WriterProperties::builder().build();
-        let arrow_writer = AsyncArrowWriter::try_new(writer, schema, Some(props))
-            .map_err(|e| PenguinError::Storage(format!("Failed to create Parquet writer: {}", e)))?;
+        let arrow_writer = AsyncArrowWriter::try_new(writer, schema, Some(props)).map_err(|e| {
+            PenguinError::Storage(format!("Failed to create Parquet writer: {}", e))
+        })?;
 
         Ok(Self {
             writer: arrow_writer,
         })
     }
 
-    /// Create a ParquetWriter from an existing AsyncArrowWriter (used by builder).
+    /// Create a ParquetWriter from an existing AsyncArrowWriter (used by
+    /// builder).
     pub fn from_arrow_writer(writer: AsyncArrowWriter<W>) -> Self {
         Self { writer }
     }

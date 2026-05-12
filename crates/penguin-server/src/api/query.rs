@@ -1,16 +1,17 @@
 //! Query execution endpoints
 
-use crate::middleware::{AuthorizedUser, Permission};
-use crate::server::AppState;
+use std::sync::Arc;
+
 use axum::{extract::State, http::StatusCode, Extension, Json};
-use datafusion::arrow::{
-    array::ArrayRef,
-    datatypes::DataType,
-};
+use datafusion::arrow::{array::ArrayRef, datatypes::DataType};
 use penguin_query::branch_sql::{parse_branch_sql, BranchSqlResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
+
+use crate::{
+    middleware::{AuthorizedUser, Permission},
+    server::AppState,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct SqlRequest {
@@ -38,11 +39,11 @@ pub struct SqlResponse {
 /// Extract a single value from an Arrow array as JSON
 fn array_value_to_json(array: &ArrayRef, idx: usize) -> Value {
     use datafusion::arrow::array::*;
-    
+
     if array.is_null(idx) {
         return Value::Null;
     }
-    
+
     match array.data_type() {
         DataType::Boolean => {
             let arr = array.as_any().downcast_ref::<BooleanArray>().unwrap();
@@ -118,7 +119,9 @@ fn array_value_to_json(array: &ArrayRef, idx: usize) -> Value {
             if let Some(arr) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() {
                 let micros = arr.value(idx);
                 let dt = chrono::DateTime::from_timestamp_micros(micros)
-                    .map(|dt: chrono::DateTime<chrono::Utc>| dt.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string())
+                    .map(|dt: chrono::DateTime<chrono::Utc>| {
+                        dt.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()
+                    })
                     .unwrap_or_else(|| format!("Invalid timestamp: {}", micros));
                 json!(dt)
             } else if let Some(arr) = array.as_any().downcast_ref::<TimestampNanosecondArray>() {
@@ -198,7 +201,7 @@ pub async fn execute_sql(
 ) -> Result<Json<SqlResponse>, (StatusCode, String)> {
     // Parse the query once to determine type and extract info
     let parsed = parse_branch_sql(&request.query);
-    
+
     // Check permission based on query type
     let required_permission = get_required_permission(&request.query);
     if !user.has_permission(&required_permission) {
@@ -225,7 +228,12 @@ pub async fn execute_sql(
     }
 
     // For DROP BRANCH, check ownership (same logic as REST API)
-    if let BranchSqlResult::DropBranch { namespace, table, branch_name } = &parsed {
+    if let BranchSqlResult::DropBranch {
+        namespace,
+        table,
+        branch_name,
+    } = &parsed
+    {
         // Cannot delete main branch without admin
         if branch_name == "main" {
             if !user.has_permission(&Permission::Admin) {
@@ -237,7 +245,9 @@ pub async fn execute_sql(
         } else {
             // Analysts can only delete their own branches
             // Engineers and Admins can delete any branch
-            if !user.has_permission(&Permission::MergeToMain) && !user.has_permission(&Permission::Admin) {
+            if !user.has_permission(&Permission::MergeToMain)
+                && !user.has_permission(&Permission::Admin)
+            {
                 // This is an analyst - check branch ownership
                 let owner = state.get_branch_owner(namespace, table, branch_name).await;
                 match owner {
@@ -278,13 +288,28 @@ pub async fn execute_sql(
                 .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
             // Track ownership after successful CREATE BRANCH
-            if let BranchSqlResult::CreateBranch { namespace, table, branch_name, .. } = &parsed {
-                state.record_branch_owner(namespace, table, branch_name, &user.identity.id).await;
+            if let BranchSqlResult::CreateBranch {
+                namespace,
+                table,
+                branch_name,
+                ..
+            } = &parsed
+            {
+                state
+                    .record_branch_owner(namespace, table, branch_name, &user.identity.id)
+                    .await;
             }
 
             // Remove ownership after successful DROP BRANCH
-            if let BranchSqlResult::DropBranch { namespace, table, branch_name } = &parsed {
-                state.remove_branch_owner(namespace, table, branch_name).await;
+            if let BranchSqlResult::DropBranch {
+                namespace,
+                table,
+                branch_name,
+            } = &parsed
+            {
+                state
+                    .remove_branch_owner(namespace, table, branch_name)
+                    .await;
             }
 
             // Convert to JSON
@@ -295,10 +320,7 @@ pub async fn execute_sql(
                     let mut row = serde_json::Map::new();
                     for (col_idx, field) in batch.schema().fields().iter().enumerate() {
                         let column = batch.column(col_idx);
-                        row.insert(
-                            field.name().clone(),
-                            array_value_to_json(column, row_idx),
-                        );
+                        row.insert(field.name().clone(), array_value_to_json(column, row_idx));
                     }
                     rows.push(Value::Object(row));
                 }
@@ -318,13 +340,28 @@ pub async fn execute_sql(
                 .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
 
             // Track ownership after successful CREATE BRANCH
-            if let BranchSqlResult::CreateBranch { namespace, table, branch_name, .. } = &parsed {
-                state.record_branch_owner(namespace, table, branch_name, &user.identity.id).await;
+            if let BranchSqlResult::CreateBranch {
+                namespace,
+                table,
+                branch_name,
+                ..
+            } = &parsed
+            {
+                state
+                    .record_branch_owner(namespace, table, branch_name, &user.identity.id)
+                    .await;
             }
 
             // Remove ownership after successful DROP BRANCH
-            if let BranchSqlResult::DropBranch { namespace, table, branch_name } = &parsed {
-                state.remove_branch_owner(namespace, table, branch_name).await;
+            if let BranchSqlResult::DropBranch {
+                namespace,
+                table,
+                branch_name,
+            } = &parsed
+            {
+                state
+                    .remove_branch_owner(namespace, table, branch_name)
+                    .await;
             }
 
             Ok(Json(SqlResponse {

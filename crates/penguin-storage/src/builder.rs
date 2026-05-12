@@ -36,8 +36,8 @@
 //!     .build()?;
 //! ```
 
-use crate::io::{FileIO, FileIOConfig};
-use crate::parquet::{ParquetReader, ParquetWriter};
+use std::{path::Path, sync::Arc};
+
 use arrow_schema::Schema as ArrowSchema;
 use object_store::{
     aws::AmazonS3Builder, azure::MicrosoftAzureBuilder, gcp::GoogleCloudStorageBuilder,
@@ -49,8 +49,12 @@ use parquet::{
     file::properties::{EnabledStatistics, WriterProperties, WriterVersion},
 };
 use penguin_core::{PenguinError, Result};
-use std::{path::Path, sync::Arc};
 use tokio::io::AsyncWrite;
+
+use crate::{
+    io::{FileIO, FileIOConfig},
+    parquet::{ParquetReader, ParquetWriter},
+};
 
 // ============================================================================
 // FileIO Builder
@@ -228,7 +232,8 @@ impl FileIOBuilder {
         self
     }
 
-    /// Set a custom endpoint for S3-compatible storage (e.g., MinIO, LocalStack).
+    /// Set a custom endpoint for S3-compatible storage (e.g., MinIO,
+    /// LocalStack).
     pub fn with_endpoint(mut self, endpoint: impl Into<String>) -> Self {
         match &mut self.backend {
             FileIOBackend::S3 {
@@ -248,7 +253,8 @@ impl FileIOBuilder {
         self
     }
 
-    /// Enable path-style access for S3 (required for some S3-compatible services).
+    /// Enable path-style access for S3 (required for some S3-compatible
+    /// services).
     ///
     /// When enabled, URLs are formatted as `http://endpoint/bucket/key`
     /// instead of `http://bucket.endpoint/key`.
@@ -336,11 +342,11 @@ impl FileIOBuilder {
     /// Build the `FileIO` instance.
     pub fn build(self) -> Result<FileIO> {
         let store: Arc<dyn ObjectStore> = match self.backend {
-            FileIOBackend::Local { root } => {
-                Arc::new(LocalFileSystem::new_with_prefix(Path::new(&root)).map_err(|e| {
+            FileIOBackend::Local { root } => Arc::new(
+                LocalFileSystem::new_with_prefix(Path::new(&root)).map_err(|e| {
                     PenguinError::Storage(format!("Failed to create local filesystem: {}", e))
-                })?)
-            }
+                })?,
+            ),
             FileIOBackend::S3 {
                 bucket,
                 region,
@@ -595,7 +601,9 @@ impl<W: AsyncWrite + Unpin + Send> ParquetWriterBuilder<W> {
         let props = props_builder.build();
 
         let arrow_writer = AsyncArrowWriter::try_new(self.writer, self.schema, Some(props))
-            .map_err(|e| PenguinError::Storage(format!("Failed to create Parquet writer: {}", e)))?;
+            .map_err(|e| {
+                PenguinError::Storage(format!("Failed to create Parquet writer: {}", e))
+            })?;
 
         Ok(ParquetWriter::from_arrow_writer(arrow_writer))
     }
@@ -608,7 +616,7 @@ impl<W: AsyncWrite + Unpin + Send> ParquetWriterBuilder<W> {
 fn parse_sas_token(token: &str) -> Vec<(String, String)> {
     // Remove leading '?' if present
     let token = token.strip_prefix('?').unwrap_or(token);
-    
+
     token
         .split('&')
         .filter_map(|pair| {
@@ -703,8 +711,9 @@ impl ParquetReaderBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::env;
+
+    use super::*;
 
     #[test]
     fn test_file_io_builder_local() {

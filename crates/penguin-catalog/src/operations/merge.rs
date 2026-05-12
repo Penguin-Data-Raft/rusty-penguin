@@ -3,11 +3,15 @@
 //! Business logic for merge, cherry-pick, and conflict detection.
 //! This is independent of the storage backend.
 
-use crate::error::CatalogError;
-use crate::operations::branch::BranchOperations;
-use crate::traits::{Conflict, ConflictType, MergeResult, MergeStrategy, SnapshotInfo};
-use penguin_core::table::{Snapshot, SnapshotSummary, TableMetadata};
 use std::collections::{HashMap, HashSet};
+
+use penguin_core::table::{Snapshot, SnapshotSummary, TableMetadata};
+
+use crate::{
+    error::CatalogError,
+    operations::branch::BranchOperations,
+    traits::{Conflict, ConflictType, MergeResult, MergeStrategy, SnapshotInfo},
+};
 
 /// Merge operations helper
 pub struct MergeOperations;
@@ -15,7 +19,8 @@ pub struct MergeOperations;
 impl MergeOperations {
     /// Detect conflicts between two branches
     ///
-    /// Analyzes what would conflict if source_branch were merged into target_branch
+    /// Analyzes what would conflict if source_branch were merged into
+    /// target_branch
     pub fn detect_conflicts(
         metadata: &TableMetadata,
         source_branch: &str,
@@ -24,24 +29,15 @@ impl MergeOperations {
         let mut conflicts = Vec::new();
 
         // Get the common ancestor
-        let common_ancestor = BranchOperations::find_common_ancestor(
-            metadata,
-            source_branch,
-            target_branch,
-        )?;
+        let common_ancestor =
+            BranchOperations::find_common_ancestor(metadata, source_branch, target_branch)?;
 
         // Get divergent snapshots from both branches
-        let source_divergent = BranchOperations::get_divergent_snapshots(
-            metadata,
-            source_branch,
-            target_branch,
-        )?;
+        let source_divergent =
+            BranchOperations::get_divergent_snapshots(metadata, source_branch, target_branch)?;
 
-        let target_divergent = BranchOperations::get_divergent_snapshots(
-            metadata,
-            target_branch,
-            source_branch,
-        )?;
+        let target_divergent =
+            BranchOperations::get_divergent_snapshots(metadata, target_branch, source_branch)?;
 
         // If both branches have diverged, we need to check for conflicts
         if !source_divergent.is_empty() && !target_divergent.is_empty() {
@@ -64,11 +60,9 @@ impl MergeOperations {
             }
 
             // Check for schema conflicts
-            if let Some(schema_conflict) = Self::detect_schema_conflict(
-                metadata,
-                &source_divergent,
-                &target_divergent,
-            ) {
+            if let Some(schema_conflict) =
+                Self::detect_schema_conflict(metadata, &source_divergent, &target_divergent)
+            {
                 conflicts.push(schema_conflict);
             }
         }
@@ -78,7 +72,8 @@ impl MergeOperations {
 
     /// Merge source branch into target branch
     ///
-    /// Creates a new snapshot on the target branch that incorporates changes from source
+    /// Creates a new snapshot on the target branch that incorporates changes
+    /// from source
     pub fn merge(
         metadata: &mut TableMetadata,
         source_branch: &str,
@@ -153,7 +148,8 @@ impl MergeOperations {
             .iter()
             .map(|s| s.snapshot_id)
             .max()
-            .unwrap_or(0) + 1;
+            .unwrap_or(0)
+            + 1;
 
         let mut additional_properties = HashMap::new();
         additional_properties.insert("source-branch".to_string(), source_branch.to_string());
@@ -166,7 +162,8 @@ impl MergeOperations {
         };
 
         // The merge snapshot's manifest should combine data from both branches
-        // For now, we use the source's manifest list (a full implementation would merge manifests)
+        // For now, we use the source's manifest list (a full implementation would merge
+        // manifests)
         let source_snapshot = metadata
             .snapshots
             .iter()
@@ -238,7 +235,8 @@ impl MergeOperations {
             .iter()
             .map(|s| s.snapshot_id)
             .max()
-            .unwrap_or(0) + 1;
+            .unwrap_or(0)
+            + 1;
 
         let mut additional_properties = source_snapshot.summary.additional_properties.clone();
         additional_properties.insert("cherry-picked-from".to_string(), snapshot_id.to_string());
@@ -321,7 +319,8 @@ impl MergeOperations {
                 .iter()
                 .map(|s| s.snapshot_id)
                 .max()
-                .unwrap_or(0) + 1;
+                .unwrap_or(0)
+                + 1;
 
             let mut additional_properties = source_snapshot.summary.additional_properties.clone();
             additional_properties.insert("rebased-from".to_string(), snapshot_id.to_string());
@@ -372,14 +371,14 @@ impl MergeOperations {
     // Helper methods
 
     /// Collect files modified in the given snapshots
-    fn collect_modified_files(
-        metadata: &TableMetadata,
-        snapshot_ids: &[i64],
-    ) -> HashSet<String> {
+    fn collect_modified_files(metadata: &TableMetadata, snapshot_ids: &[i64]) -> HashSet<String> {
         let mut files = HashSet::new();
 
         for snapshot_id in snapshot_ids {
-            if let Some(snapshot) = metadata.snapshots.iter().find(|s| s.snapshot_id == *snapshot_id)
+            if let Some(snapshot) = metadata
+                .snapshots
+                .iter()
+                .find(|s| s.snapshot_id == *snapshot_id)
             {
                 // In a real implementation, we would read the manifest and extract file paths
                 // For now, we use the manifest_list as a proxy
@@ -451,9 +450,10 @@ impl MergeOperations {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use penguin_core::table::SnapshotRef;
     use uuid::Uuid;
+
+    use super::*;
 
     fn create_test_metadata_with_branches() -> TableMetadata {
         let mut refs = HashMap::new();
@@ -523,12 +523,12 @@ mod tests {
     #[test]
     fn test_detect_conflicts() {
         let metadata = create_test_metadata_with_branches();
-        let conflicts =
-            MergeOperations::detect_conflicts(&metadata, "feature", "main").unwrap();
+        let conflicts = MergeOperations::detect_conflicts(&metadata, "feature", "main").unwrap();
 
-        // Both branches diverged from snapshot 1, so there should be potential conflicts
-        // The conflict detection is based on manifest list comparison
-        assert!(conflicts.is_empty() || !conflicts.is_empty()); // Depends on implementation
+        // Both branches diverged from snapshot 1, so there should be potential
+        // conflicts The conflict detection is based on manifest list comparison
+        assert!(conflicts.is_empty() || !conflicts.is_empty()); // Depends on
+                                                                // implementation
     }
 
     #[test]

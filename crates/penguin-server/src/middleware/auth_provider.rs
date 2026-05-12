@@ -1,13 +1,13 @@
 //! Cloud authentication provider trait and factory
 //!
-//! Provides a unified interface for authenticating users across different cloud providers.
-//! The actual data access (S3/Azure/GCS) uses the server's credentials - this is for
-//! authenticating *users* to the catalog service.
+//! Provides a unified interface for authenticating users across different cloud
+//! providers. The actual data access (S3/Azure/GCS) uses the server's
+//! credentials - this is for authenticating *users* to the catalog service.
+
+use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
-use std::sync::Arc;
 
 /// Catalog permissions - what actions a user can perform
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -16,7 +16,7 @@ pub enum Permission {
     // Discovery
     ListNamespaces,
     ListTables,
-    
+
     // Read operations
     GetTableMetadata,
     QueryTable,
@@ -75,7 +75,9 @@ impl Permission {
                     Permission::DropNamespace,
                     Permission::ManageUsers,
                     Permission::Admin,
-                ].into_iter().collect()
+                ]
+                .into_iter()
+                .collect()
             }
             p => vec![p.clone()].into_iter().collect(),
         }
@@ -111,12 +113,9 @@ impl RoleTemplate {
             ],
             RoleTemplate::Analyst => {
                 let mut perms = RoleTemplate::Viewer.permissions();
-                perms.extend(vec![
-                    Permission::CreateBranch,
-                    Permission::DeleteBranch,
-                ]);
+                perms.extend(vec![Permission::CreateBranch, Permission::DeleteBranch]);
                 perms
-            },
+            }
             RoleTemplate::Engineer => {
                 let mut perms = RoleTemplate::Analyst.permissions();
                 perms.extend(vec![
@@ -125,7 +124,7 @@ impl RoleTemplate {
                     Permission::CherryPick,
                 ]);
                 perms
-            },
+            }
             RoleTemplate::Admin => vec![Permission::Admin],
             RoleTemplate::Custom(perms) => perms.clone(),
         }
@@ -137,13 +136,13 @@ impl RoleTemplate {
 pub struct AuthenticatedIdentity {
     /// Unique identifier (email, ARN, service account, etc.)
     pub id: String,
-    
+
     /// Display name
     pub name: String,
-    
+
     /// Which provider authenticated this user
     pub provider: ProviderType,
-    
+
     /// Provider-specific metadata
     pub provider_metadata: ProviderMetadata,
 }
@@ -159,11 +158,25 @@ pub enum ProviderType {
 
 #[derive(Debug, Clone)]
 pub enum ProviderMetadata {
-    ApiKey { key_name: Option<String> },
-    Jwt { issuer: Option<String>, claims: serde_json::Value },
-    AwsIam { arn: String, account_id: String },
-    AzureAd { tenant_id: String, object_id: String },
-    GcpIam { project_id: String, service_account: Option<String> },
+    ApiKey {
+        key_name: Option<String>,
+    },
+    Jwt {
+        issuer: Option<String>,
+        claims: serde_json::Value,
+    },
+    AwsIam {
+        arn: String,
+        account_id: String,
+    },
+    AzureAd {
+        tenant_id: String,
+        object_id: String,
+    },
+    GcpIam {
+        project_id: String,
+        service_account: Option<String>,
+    },
 }
 
 /// Result of authentication + authorization
@@ -171,8 +184,8 @@ pub enum ProviderMetadata {
 pub struct AuthorizedUser {
     pub identity: AuthenticatedIdentity,
     pub permissions: Vec<Permission>,
-    pub allowed_namespaces: Vec<String>,  // Empty = all allowed (subject to permissions)
-    pub allowed_tables: Vec<String>,      // Empty = all allowed
+    pub allowed_namespaces: Vec<String>, // Empty = all allowed (subject to permissions)
+    pub allowed_tables: Vec<String>,     // Empty = all allowed
 }
 
 impl AuthorizedUser {
@@ -186,7 +199,8 @@ impl AuthorizedUser {
         if !self.has_permission(&Permission::ListNamespaces) {
             return false;
         }
-        self.allowed_namespaces.is_empty() || self.matches_pattern(&self.allowed_namespaces, namespace)
+        self.allowed_namespaces.is_empty()
+            || self.matches_pattern(&self.allowed_namespaces, namespace)
     }
 
     /// Check if user can access a table
@@ -201,14 +215,15 @@ impl AuthorizedUser {
             return true;
         }
         let full_name = format!("{}.{}", namespace, table);
-        self.matches_pattern(&self.allowed_tables, &full_name) 
+        self.matches_pattern(&self.allowed_tables, &full_name)
             || self.matches_pattern(&self.allowed_tables, table)
     }
 
     fn matches_pattern(&self, patterns: &[String], value: &str) -> bool {
         patterns.iter().any(|p| {
-            p == "*" || p == value 
-                || (p.ends_with('*') && value.starts_with(&p[..p.len()-1]))
+            p == "*"
+                || p == value
+                || (p.ends_with('*') && value.starts_with(&p[..p.len() - 1]))
                 || (p.starts_with('*') && value.ends_with(&p[1..]))
         })
     }
@@ -224,7 +239,10 @@ pub trait CloudAuthProvider: Send + Sync {
     fn can_handle(&self, auth_type: &str) -> bool;
 
     /// Authenticate and return identity
-    async fn authenticate(&self, credentials: &Credentials) -> Result<AuthenticatedIdentity, AuthError>;
+    async fn authenticate(
+        &self,
+        credentials: &Credentials,
+    ) -> Result<AuthenticatedIdentity, AuthError>;
 }
 
 /// Credentials passed to providers
@@ -232,24 +250,22 @@ pub trait CloudAuthProvider: Send + Sync {
 pub enum Credentials {
     /// API Key
     ApiKey(String),
-    
+
     /// Bearer token (JWT)
     Bearer(String),
-    
+
     /// AWS credentials
     AwsCredentials {
         access_key_id: String,
         secret_access_key: String,
         session_token: Option<String>,
     },
-    
+
     /// Azure AD token
     AzureToken(String),
-    
+
     /// GCP credentials
-    GcpCredentials {
-        token: String,
-    },
+    GcpCredentials { token: String },
 }
 
 /// Authentication errors
@@ -257,16 +273,16 @@ pub enum Credentials {
 pub enum AuthError {
     #[error("Invalid credentials")]
     InvalidCredentials,
-    
+
     #[error("Expired credentials")]
     ExpiredCredentials,
-    
+
     #[error("Provider error: {0}")]
     ProviderError(String),
-    
+
     #[error("Identity not authorized: {0}")]
     NotAuthorized(String),
-    
+
     #[error("Configuration error: {0}")]
     ConfigError(String),
 }
@@ -275,20 +291,21 @@ pub enum AuthError {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserMapping {
     /// Pattern to match identity (supports wildcards)
-    /// Examples: "user@example.com", "arn:aws:iam::123456789012:role/DataEngineer*"
+    /// Examples: "user@example.com",
+    /// "arn:aws:iam::123456789012:role/DataEngineer*"
     pub identity_pattern: String,
-    
+
     /// Role template or custom permissions
     pub role: RoleTemplate,
-    
+
     /// Restrict to specific namespaces (empty = all)
     #[serde(default)]
     pub allowed_namespaces: Vec<String>,
-    
+
     /// Restrict to specific tables (empty = all)
     #[serde(default)]
     pub allowed_tables: Vec<String>,
-    
+
     /// Optional description
     #[serde(default)]
     pub description: Option<String>,
@@ -300,11 +317,11 @@ pub struct AuthorizationConfig {
     /// User/identity to role mappings
     #[serde(default)]
     pub user_mappings: Vec<UserMapping>,
-    
+
     /// Default role for authenticated but unmapped users
     #[serde(default)]
     pub default_role: Option<RoleTemplate>,
-    
+
     /// Deny all unmapped users
     #[serde(default = "default_true")]
     pub deny_unmapped: bool,
@@ -346,7 +363,8 @@ impl AuthorizationConfig {
 
         // No mapping found - use default or deny
         // If deny_unmapped is false and we have a default role, use it
-        // If deny_unmapped is false but no default role, still allow (as viewer-like minimal access)
+        // If deny_unmapped is false but no default role, still allow (as viewer-like
+        // minimal access)
         if !self.deny_unmapped {
             if let Some(ref default_role) = self.default_role {
                 tracing::info!(identity = %identity.id, "Using default role for unmapped identity");
@@ -372,7 +390,7 @@ impl AuthorizationConfig {
         }
         if pattern.contains('*') {
             if pattern.ends_with('*') {
-                return identity.starts_with(&pattern[..pattern.len()-1]);
+                return identity.starts_with(&pattern[..pattern.len() - 1]);
             }
             if pattern.starts_with('*') {
                 return identity.ends_with(&pattern[1..]);
@@ -482,9 +500,9 @@ mod tests {
             id: "admin@example.com".to_string(),
             name: "Admin".to_string(),
             provider: ProviderType::Jwt,
-            provider_metadata: ProviderMetadata::Jwt { 
-                issuer: None, 
-                claims: serde_json::json!({}) 
+            provider_metadata: ProviderMetadata::Jwt {
+                issuer: None,
+                claims: serde_json::json!({}),
             },
         };
         let result = config.authorize(&admin);
@@ -497,9 +515,9 @@ mod tests {
             id: "user@partner.com".to_string(),
             name: "Partner User".to_string(),
             provider: ProviderType::Jwt,
-            provider_metadata: ProviderMetadata::Jwt { 
-                issuer: None, 
-                claims: serde_json::json!({}) 
+            provider_metadata: ProviderMetadata::Jwt {
+                issuer: None,
+                claims: serde_json::json!({}),
             },
         };
         let result = config.authorize(&partner);
@@ -514,9 +532,9 @@ mod tests {
             id: "random@other.com".to_string(),
             name: "Unknown".to_string(),
             provider: ProviderType::Jwt,
-            provider_metadata: ProviderMetadata::Jwt { 
-                issuer: None, 
-                claims: serde_json::json!({}) 
+            provider_metadata: ProviderMetadata::Jwt {
+                issuer: None,
+                claims: serde_json::json!({}),
             },
         };
         let result = config.authorize(&unknown);
@@ -532,7 +550,11 @@ mod tests {
                 provider: ProviderType::ApiKey,
                 provider_metadata: ProviderMetadata::ApiKey { key_name: None },
             },
-            permissions: vec![Permission::ListNamespaces, Permission::ListTables, Permission::QueryTable],
+            permissions: vec![
+                Permission::ListNamespaces,
+                Permission::ListTables,
+                Permission::QueryTable,
+            ],
             allowed_namespaces: vec!["shared_*".to_string(), "public".to_string()],
             allowed_tables: vec![],
         };

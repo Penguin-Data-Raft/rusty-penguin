@@ -8,13 +8,13 @@ pub mod providers;
 pub mod tls;
 
 // Re-exports for convenience
+use std::sync::Arc;
+
 pub use auth_builder::{AuthBuilder, AuthService};
 pub use auth_provider::{
-    AuthenticatedIdentity, AuthorizedUser, AuthorizationConfig, Credentials,
-    Permission, RoleTemplate, UserMapping, AuthError, ApiKeyEntry, JwtProviderConfig,
+    ApiKeyEntry, AuthError, AuthenticatedIdentity, AuthorizationConfig, AuthorizedUser,
+    Credentials, JwtProviderConfig, Permission, RoleTemplate, UserMapping,
 };
-pub use tls::TlsConfig;
-
 use axum::{
     body::Body,
     extract::State,
@@ -24,7 +24,7 @@ use axum::{
     Json,
 };
 use serde_json::json;
-use std::sync::Arc;
+pub use tls::TlsConfig;
 
 /// Shared state for auth middleware
 pub struct AuthMiddlewareState {
@@ -74,14 +74,18 @@ pub async fn auth_middleware(
 ) -> Response {
     // Skip auth if disabled
     if !state.auth_service.is_enabled() {
-        request.extensions_mut().insert(state.auth_service.anonymous_user());
+        request
+            .extensions_mut()
+            .insert(state.auth_service.anonymous_user());
         return next.run(request).await;
     }
 
     // Allow health and metrics endpoints without auth
     let path = request.uri().path();
     if path == "/health" || path == "/metrics" || path == "/api/v1/config" {
-        request.extensions_mut().insert(state.auth_service.anonymous_user());
+        request
+            .extensions_mut()
+            .insert(state.auth_service.anonymous_user());
         return next.run(request).await;
     }
 
@@ -125,7 +129,11 @@ pub async fn auth_middleware(
     };
 
     // Authenticate and authorize
-    match state.auth_service.authenticate_and_authorize(&auth_type, credentials).await {
+    match state
+        .auth_service
+        .authenticate_and_authorize(&auth_type, credentials)
+        .await
+    {
         Ok(user) => {
             tracing::debug!(
                 identity = %user.identity.id,
@@ -142,8 +150,13 @@ pub async fn auth_middleware(
                 AuthError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "Invalid credentials"),
                 AuthError::ExpiredCredentials => (StatusCode::UNAUTHORIZED, "Credentials expired"),
                 AuthError::NotAuthorized(_) => (StatusCode::FORBIDDEN, "Not authorized"),
-                AuthError::ProviderError(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Auth provider error"),
-                AuthError::ConfigError(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Auth configuration error"),
+                AuthError::ProviderError(_) => {
+                    (StatusCode::INTERNAL_SERVER_ERROR, "Auth provider error")
+                }
+                AuthError::ConfigError(_) => (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Auth configuration error",
+                ),
             };
             (
                 status,

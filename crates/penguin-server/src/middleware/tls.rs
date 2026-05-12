@@ -2,13 +2,12 @@
 //!
 //! Provides HTTPS support using rustls with configurable certificates.
 
+use std::{fs::File, io::BufReader, sync::Arc};
+
 use anyhow::{Context, Result};
 use rustls::ServerConfig;
 use rustls_pemfile::{certs, pkcs8_private_keys, rsa_private_keys};
 use serde::{Deserialize, Serialize};
-use std::fs::File;
-use std::io::BufReader;
-use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
@@ -73,15 +72,15 @@ impl TlsConfig {
 fn load_certs(path: &str) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>> {
     let file = File::open(path).with_context(|| format!("Failed to open cert file: {}", path))?;
     let mut reader = BufReader::new(file);
-    
+
     let certs: Vec<_> = certs(&mut reader)
         .collect::<Result<Vec<_>, _>>()
         .context("Failed to parse certificates")?;
-    
+
     if certs.is_empty() {
         anyhow::bail!("No certificates found in {}", path);
     }
-    
+
     tracing::info!("Loaded {} certificate(s) from {}", certs.len(), path);
     Ok(certs)
 }
@@ -95,10 +94,12 @@ fn load_private_key(path: &str) -> Result<rustls::pki_types::PrivateKeyDer<'stat
     let pkcs8_keys: Vec<_> = pkcs8_private_keys(&mut reader)
         .filter_map(|k| k.ok())
         .collect();
-    
+
     if !pkcs8_keys.is_empty() {
         tracing::info!("Loaded PKCS#8 private key from {}", path);
-        return Ok(rustls::pki_types::PrivateKeyDer::Pkcs8(pkcs8_keys.into_iter().next().unwrap()));
+        return Ok(rustls::pki_types::PrivateKeyDer::Pkcs8(
+            pkcs8_keys.into_iter().next().unwrap(),
+        ));
     }
 
     // Try RSA format
@@ -107,10 +108,12 @@ fn load_private_key(path: &str) -> Result<rustls::pki_types::PrivateKeyDer<'stat
     let rsa_keys: Vec<_> = rsa_private_keys(&mut reader)
         .filter_map(|k| k.ok())
         .collect();
-    
+
     if !rsa_keys.is_empty() {
         tracing::info!("Loaded RSA private key from {}", path);
-        return Ok(rustls::pki_types::PrivateKeyDer::Pkcs1(rsa_keys.into_iter().next().unwrap()));
+        return Ok(rustls::pki_types::PrivateKeyDer::Pkcs1(
+            rsa_keys.into_iter().next().unwrap(),
+        ));
     }
 
     anyhow::bail!("No valid private key found in {}", path);
@@ -122,10 +125,13 @@ pub async fn serve_with_tls(
     acceptor: TlsAcceptor,
     app: axum::Router,
 ) -> Result<()> {
-    use hyper::service::service_fn;
-    use hyper_util::rt::{TokioExecutor, TokioIo};
-    use hyper_util::server::conn::auto::Builder;
     use std::convert::Infallible;
+
+    use hyper::service::service_fn;
+    use hyper_util::{
+        rt::{TokioExecutor, TokioIo},
+        server::conn::auto::Builder,
+    };
     use tower::ServiceExt;
 
     loop {
@@ -139,23 +145,23 @@ pub async fn serve_with_tls(
                     let io = TokioIo::new(tls_stream);
                     let service = app.clone();
 
-                    let hyper_service = service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
-                        let service = service.clone();
-                        async move {
-                            let (parts, body) = req.into_parts();
-                            let body = axum::body::Body::new(body);
-                            let req = axum::http::Request::from_parts(parts, body);
-                            
-                            let response = service.oneshot(req).await
-                                .unwrap_or_else(|_| {
+                    let hyper_service =
+                        service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+                            let service = service.clone();
+                            async move {
+                                let (parts, body) = req.into_parts();
+                                let body = axum::body::Body::new(body);
+                                let req = axum::http::Request::from_parts(parts, body);
+
+                                let response = service.oneshot(req).await.unwrap_or_else(|_| {
                                     axum::http::Response::builder()
                                         .status(500)
                                         .body(axum::body::Body::empty())
                                         .unwrap()
                                 });
-                            Ok::<_, Infallible>(response)
-                        }
-                    });
+                                Ok::<_, Infallible>(response)
+                            }
+                        });
 
                     if let Err(e) = Builder::new(TokioExecutor::new())
                         .serve_connection(io, hyper_service)

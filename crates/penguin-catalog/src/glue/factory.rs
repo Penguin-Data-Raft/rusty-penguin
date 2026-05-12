@@ -4,14 +4,14 @@
 //! This module handles the complexity of configuring AWS SDK clients
 //! and catalog instances.
 
-use super::catalog::GlueCatalog;
-use super::config::GlueCatalogConfig;
-use super::error::GlueResult;
-use crate::state::StateStore;
-use aws_config::{BehaviorVersion, SdkConfig};
-use aws_sdk_glue::{Client as GlueClient, config::Builder};
-use penguin_storage::FileIO;
 use std::sync::Arc;
+
+use aws_config::{BehaviorVersion, SdkConfig};
+use aws_sdk_glue::{config::Builder, Client as GlueClient};
+use penguin_storage::FileIO;
+
+use super::{catalog::GlueCatalog, config::GlueCatalogConfig, error::GlueResult};
+use crate::state::StateStore;
 
 /// Factory for creating Glue Catalog instances
 ///
@@ -58,11 +58,7 @@ impl GlueCatalogFactory {
     ///
     /// Use this when you need to inject a custom Glue client,
     /// for example when using LocalStack for testing.
-    pub fn create_with_client(
-        &self,
-        config: GlueCatalogConfig,
-        client: GlueClient,
-    ) -> GlueCatalog {
+    pub fn create_with_client(&self, config: GlueCatalogConfig, client: GlueClient) -> GlueCatalog {
         GlueCatalog::new(config, client)
     }
 
@@ -83,7 +79,8 @@ impl GlueCatalogFactory {
     ///
     /// This is the full-featured method that enables:
     /// - Loading table metadata from S3 (via FileIO)
-    /// - Persisting branch/ref state to a pluggable store (Postgres, DynamoDB, etc.)
+    /// - Persisting branch/ref state to a pluggable store (Postgres, DynamoDB,
+    ///   etc.)
     ///
     /// For Glue-governed catalogs, the StateStore is critical because:
     /// - Glue is the source of truth for table schema, partitions, snapshots
@@ -96,7 +93,12 @@ impl GlueCatalogFactory {
         state_store: Arc<dyn StateStore>,
     ) -> GlueResult<GlueCatalog> {
         let client = self.create_client(&config).await?;
-        Ok(GlueCatalog::with_state_store(config, client, file_io, state_store))
+        Ok(GlueCatalog::with_state_store(
+            config,
+            client,
+            file_io,
+            state_store,
+        ))
     }
 
     /// Create the AWS Glue client based on configuration
@@ -169,7 +171,7 @@ mod tests {
         let factory = GlueCatalogFactoryBuilder::new()
             .verify_connectivity(true)
             .build();
-        
+
         // Just verify it builds without panicking - use drop to consume the value
         drop(factory);
     }

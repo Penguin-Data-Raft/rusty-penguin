@@ -4,12 +4,15 @@
 //! This module handles the complexity of configuring HTTP clients,
 //! authentication providers, and catalog instances.
 
-use super::auth::{AuthProvider, BearerTokenProvider, NoAuthProvider, OAuth2TokenProvider};
-use super::catalog::RestCatalog;
-use super::client::RestHttpClient;
-use super::config::{AuthConfig, RestCatalogConfig};
-use super::error::RestResult;
 use std::sync::Arc;
+
+use super::{
+    auth::{AuthProvider, BearerTokenProvider, NoAuthProvider, OAuth2TokenProvider},
+    catalog::RestCatalog,
+    client::RestHttpClient,
+    config::{AuthConfig, RestCatalogConfig},
+    error::RestResult,
+};
 
 /// Factory for creating REST Catalog instances
 ///
@@ -90,9 +93,7 @@ impl RestCatalogFactory {
         match &config.auth {
             AuthConfig::None => Arc::new(NoAuthProvider),
 
-            AuthConfig::Bearer { token } => {
-                Arc::new(BearerTokenProvider::new(token.clone()))
-            }
+            AuthConfig::Bearer { token } => Arc::new(BearerTokenProvider::new(token.clone())),
 
             AuthConfig::OAuth2 {
                 client_id,

@@ -72,7 +72,9 @@ pub mod types;
 pub use auth::{AuthProvider, BearerTokenProvider, NoAuthProvider, OAuth2TokenProvider};
 pub use catalog::RestCatalog;
 pub use client::{RestHttpClient, RestHttpClientBuilder, RetryConfig};
-pub use config::{AuthConfig, ConfigError, HttpConfig, RestCatalogConfig, RestCatalogConfigBuilder};
+pub use config::{
+    AuthConfig, ConfigError, HttpConfig, RestCatalogConfig, RestCatalogConfigBuilder,
+};
 pub use error::{RestError, RestResult};
 pub use factory::{RestCatalogFactory, RestCatalogFactoryBuilder};
 pub use types::*;

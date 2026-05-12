@@ -8,8 +8,8 @@ use aws_credential_types::Credentials as AwsCredentials;
 use aws_sdk_sts::Client as StsClient;
 
 use super::super::auth_provider::{
-    AuthError, AuthenticatedIdentity, CloudAuthProvider, Credentials,
-    ProviderMetadata, ProviderType,
+    AuthError, AuthenticatedIdentity, CloudAuthProvider, Credentials, ProviderMetadata,
+    ProviderType,
 };
 
 /// AWS IAM authentication provider
@@ -51,7 +51,10 @@ impl CloudAuthProvider for AwsIamProvider {
         )
     }
 
-    async fn authenticate(&self, credentials: &Credentials) -> Result<AuthenticatedIdentity, AuthError> {
+    async fn authenticate(
+        &self,
+        credentials: &Credentials,
+    ) -> Result<AuthenticatedIdentity, AuthError> {
         let (access_key_id, secret_access_key, session_token) = match credentials {
             Credentials::AwsCredentials {
                 access_key_id,
@@ -80,20 +83,16 @@ impl CloudAuthProvider for AwsIamProvider {
         let sts_client = StsClient::new(&aws_config);
 
         // Call GetCallerIdentity to validate credentials
-        let identity = sts_client
-            .get_caller_identity()
-            .send()
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "STS GetCallerIdentity failed");
-                AuthError::InvalidCredentials
-            })?;
+        let identity = sts_client.get_caller_identity().send().await.map_err(|e| {
+            tracing::warn!(error = %e, "STS GetCallerIdentity failed");
+            AuthError::InvalidCredentials
+        })?;
 
         let arn = identity
             .arn()
             .ok_or_else(|| AuthError::ProviderError("No ARN in STS response".to_string()))?
             .to_string();
-        
+
         let account_id = identity
             .account()
             .ok_or_else(|| AuthError::ProviderError("No account in STS response".to_string()))?
@@ -109,10 +108,7 @@ impl CloudAuthProvider for AwsIamProvider {
             id: arn.clone(),
             name: Self::extract_role_name(&arn),
             provider: ProviderType::AwsIam,
-            provider_metadata: ProviderMetadata::AwsIam {
-                arn,
-                account_id,
-            },
+            provider_metadata: ProviderMetadata::AwsIam { arn, account_id },
         })
     }
 }
@@ -124,7 +120,9 @@ mod tests {
     #[test]
     fn test_extract_role_name() {
         assert_eq!(
-            AwsIamProvider::extract_role_name("arn:aws:sts::123456789012:assumed-role/DataEngineer/session123"),
+            AwsIamProvider::extract_role_name(
+                "arn:aws:sts::123456789012:assumed-role/DataEngineer/session123"
+            ),
             "DataEngineer"
         );
         assert_eq!(

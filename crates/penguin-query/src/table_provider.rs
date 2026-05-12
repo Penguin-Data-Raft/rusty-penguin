@@ -1,8 +1,8 @@
 //! DataFusion table provider for Iceberg tables
 //!
-//! This module provides the `IcebergTableProvider` which implements DataFusion's
-//! `TableProvider` trait, enabling SQL queries against Iceberg tables stored
-//! in object storage (S3, GCS, Azure, or local filesystem).
+//! This module provides the `IcebergTableProvider` which implements
+//! DataFusion's `TableProvider` trait, enabling SQL queries against Iceberg
+//! tables stored in object storage (S3, GCS, Azure, or local filesystem).
 //!
 //! ## Branch and Snapshot Support
 //!
@@ -19,6 +19,8 @@
 //! let provider = IcebergTableProvider::with_branch(metadata, file_io, "staging")?;
 //! ```
 
+use std::{any::Any, sync::Arc};
+
 use datafusion::{
     arrow::datatypes::SchemaRef,
     datasource::{
@@ -32,7 +34,6 @@ use datafusion::{
 };
 use penguin_core::table::TableMetadata;
 use penguin_storage::FileIO;
-use std::{any::Any, sync::Arc};
 
 /// Table provider for Iceberg tables.
 ///
@@ -74,7 +75,11 @@ impl IcebergTableProvider {
         snapshot_id: i64,
     ) -> DataFusionResult<Self> {
         // Verify snapshot exists
-        if !metadata.snapshots.iter().any(|s| s.snapshot_id == snapshot_id) {
+        if !metadata
+            .snapshots
+            .iter()
+            .any(|s| s.snapshot_id == snapshot_id)
+        {
             return Err(DataFusionError::Plan(format!(
                 "Snapshot {} not found in table",
                 snapshot_id
@@ -94,7 +99,9 @@ impl IcebergTableProvider {
         file_io: Arc<FileIO>,
         ref_name: &str,
     ) -> DataFusionResult<Self> {
-        let snapshot_id = metadata.refs.get(ref_name)
+        let snapshot_id = metadata
+            .refs
+            .get(ref_name)
             .map(|r| r.snapshot_id)
             .ok_or_else(|| {
                 DataFusionError::Plan(format!(
@@ -146,7 +153,8 @@ impl IcebergTableProvider {
 
     /// Get the snapshot ID being queried.
     pub fn snapshot_id(&self) -> Option<i64> {
-        self.target_snapshot_id.or(self.metadata.current_snapshot_id)
+        self.target_snapshot_id
+            .or(self.metadata.current_snapshot_id)
     }
 
     /// Get the current snapshot ID (main branch).
@@ -166,13 +174,17 @@ impl IcebergTableProvider {
     /// manifest files to get the exact list of data files.
     async fn get_data_files(&self) -> DataFusionResult<Vec<String>> {
         // Determine which snapshot to query
-        let snapshot_id = self.target_snapshot_id.or(self.metadata.current_snapshot_id);
-        
-        let current_snapshot = snapshot_id
-            .and_then(|id| self.metadata.snapshots.iter().find(|s| s.snapshot_id == id));
-        
+        let snapshot_id = self
+            .target_snapshot_id
+            .or(self.metadata.current_snapshot_id);
+
+        let current_snapshot =
+            snapshot_id.and_then(|id| self.metadata.snapshots.iter().find(|s| s.snapshot_id == id));
+
         if current_snapshot.is_none() {
-            let ref_info = self.ref_name.as_ref()
+            let ref_info = self
+                .ref_name
+                .as_ref()
                 .map(|r| format!(" (ref: {})", r))
                 .unwrap_or_default();
             tracing::debug!(
@@ -190,7 +202,7 @@ impl IcebergTableProvider {
                 snapshot_id.unwrap()
             );
         }
-        
+
         // Extract the path part from the location URL (remove s3://bucket/ prefix)
         let data_path = if self.metadata.location.starts_with("s3://") {
             // Parse s3://bucket/path/to/table -> path/to/table/data
@@ -203,9 +215,9 @@ impl IcebergTableProvider {
         } else {
             format!("{}/data", self.metadata.location)
         };
-        
+
         tracing::debug!("Looking for data files in: {}", data_path);
-        
+
         match self.file_io.list(&data_path).await {
             Ok(files) => {
                 let parquet_files: Vec<String> = files
@@ -244,12 +256,13 @@ impl TableProvider for IcebergTableProvider {
         _filters: &[Expr],
         limit: Option<usize>,
     ) -> DataFusionResult<Arc<dyn ExecutionPlan>> {
-        use datafusion::datasource::object_store::ObjectStoreUrl;
-        use datafusion::physical_plan::empty::EmptyExec;
-        
+        use datafusion::{
+            datasource::object_store::ObjectStoreUrl, physical_plan::empty::EmptyExec,
+        };
+
         // Get data files from the table
         let data_files = self.get_data_files().await?;
-        
+
         if data_files.is_empty() {
             // Return empty scan
             return Ok(Arc::new(EmptyExec::new(self.schema.clone())));
@@ -258,20 +271,20 @@ impl TableProvider for IcebergTableProvider {
         // Convert file paths to PartitionedFiles
         let mut file_groups = vec![];
         let mut partitioned_files = vec![];
-        
+
         for file_path in &data_files {
             // Get file size (we'd normally get this from manifest)
             let file_size = self.file_io.file_size(file_path).await.unwrap_or(0) as u64;
-            
+
             // The file_path from list() is already the path within the bucket
             // (e.g., "iceberg_catalog_dev/sales_2023/data/00000...parquet")
             // Use it directly
             let object_path = object_store::path::Path::from(file_path.as_str());
-            
+
             tracing::debug!("Adding file to scan: {} (size: {})", object_path, file_size);
             partitioned_files.push(PartitionedFile::new(object_path.to_string(), file_size));
         }
-        
+
         if !partitioned_files.is_empty() {
             file_groups.push(partitioned_files);
         }
@@ -279,28 +292,33 @@ impl TableProvider for IcebergTableProvider {
         // Parse table location to create ObjectStoreUrl
         let url = url::Url::parse(&self.metadata.location)
             .map_err(|e| DataFusionError::Internal(format!("Invalid table location URL: {}", e)))?;
-        
-        let object_store_url = ObjectStoreUrl::parse(&format!("{}://{}", url.scheme(), url.host_str().unwrap_or("")))
-            .map_err(|e| DataFusionError::Internal(format!("Failed to create object store URL: {}", e)))?;
+
+        let object_store_url = ObjectStoreUrl::parse(&format!(
+            "{}://{}",
+            url.scheme(),
+            url.host_str().unwrap_or("")
+        ))
+        .map_err(|e| {
+            DataFusionError::Internal(format!("Failed to create object store URL: {}", e))
+        })?;
 
         // Create file scan configuration
-        let file_scan_config = FileScanConfig::new(
-            object_store_url,
-            self.schema.clone(),
-        )
-        .with_file_groups(file_groups)
-        .with_projection(projection.cloned())
-        .with_limit(limit);
+        let file_scan_config = FileScanConfig::new(object_store_url, self.schema.clone())
+            .with_file_groups(file_groups)
+            .with_projection(projection.cloned())
+            .with_limit(limit);
 
         // Get object store from the FileIO
         let object_store = self.file_io.object_store();
-        
+
         // Register the object store with the session's runtime
-        state.runtime_env().register_object_store(&url, object_store);
+        state
+            .runtime_env()
+            .register_object_store(&url, object_store);
 
         // Create ParquetExec
         let parquet_exec = ParquetExec::builder(file_scan_config).build_arc();
-        
+
         Ok(parquet_exec)
     }
 }

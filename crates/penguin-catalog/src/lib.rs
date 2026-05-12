@@ -22,7 +22,8 @@
 //!
 //! # Modules
 //!
-//! - [`traits`]: Segregated catalog traits (NamespaceCatalog, TableCatalog, etc.)
+//! - [`traits`]: Segregated catalog traits (NamespaceCatalog, TableCatalog,
+//!   etc.)
 //! - [`state_store`]: State persistence abstraction
 //! - [`state`]: State store implementations
 //! - [`gc`]: Garbage collection for soft-deleted tables
@@ -34,10 +35,10 @@
 
 // Core trait modules
 pub mod error;
-pub mod traits;
-pub mod state;
 pub mod gc;
 pub mod operations;
+pub mod state;
+pub mod traits;
 
 // Catalog implementations
 pub mod catalog;
@@ -48,36 +49,27 @@ pub mod rest;
 pub mod statebacked;
 
 // Re-export error types
-pub use error::{CatalogError, CatalogResult};
-
-// Re-export traits
-pub use traits::{
-    IcebergCatalog, NamespaceCatalog, TableCatalog, RefCatalog, MergeCatalog,
-    MergeStrategy, MergeResult, Conflict, ConflictType, SnapshotInfo,
-    RefSource,
-};
-
-// Re-export state store types
-pub use state::{
-    StateStore, StateStoreConfig, StateStoreFactory,
-    NamespaceState, TableState, StateStoreStats,
-    MemoryStateStore,
-};
-
-// Re-export state-backed catalog
-pub use statebacked::StateBackedCatalog;
-
-// Re-export garbage collection types
-pub use gc::{
-    GarbageCollector, GarbageCollectionConfig,
-    DeletedTableInfo, PurgeResult, CleanupResult, OrphanedFile,
-};
-
-// Re-export operations
-pub use operations::{BranchOperations, MergeOperations, NamespaceOperations, TableOperations};
-
-// Re-export discovery types
-pub use discovery::{CatalogState, SyncResult, TableDiscoveryService, TableEntry};
-
 // Legacy exports (for backward compatibility during migration)
 pub use catalog::{Catalog, CatalogConfig};
+// Re-export discovery types
+pub use discovery::{CatalogState, SyncResult, TableDiscoveryService, TableEntry};
+pub use error::{CatalogError, CatalogResult};
+// Re-export garbage collection types
+pub use gc::{
+    CleanupResult, DeletedTableInfo, GarbageCollectionConfig, GarbageCollector, OrphanedFile,
+    PurgeResult,
+};
+// Re-export operations
+pub use operations::{BranchOperations, MergeOperations, NamespaceOperations, TableOperations};
+// Re-export state store types
+pub use state::{
+    MemoryStateStore, NamespaceState, StateStore, StateStoreConfig, StateStoreFactory,
+    StateStoreStats, TableState,
+};
+// Re-export state-backed catalog
+pub use statebacked::StateBackedCatalog;
+// Re-export traits
+pub use traits::{
+    Conflict, ConflictType, IcebergCatalog, MergeCatalog, MergeResult, MergeStrategy,
+    NamespaceCatalog, RefCatalog, RefSource, SnapshotInfo, TableCatalog,
+};

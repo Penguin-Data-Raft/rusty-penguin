@@ -1,9 +1,10 @@
 //! Server configuration
 
+use std::fs;
+
 use penguin_catalog::CatalogConfig;
 use penguin_storage::FileIOConfig;
 use serde::{Deserialize, Serialize};
-use std::fs;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
@@ -20,27 +21,27 @@ pub struct AuthConfig {
     /// Enable authentication (default: false for local dev)
     #[serde(default)]
     pub enabled: bool,
-    
+
     /// API keys for authentication
     #[serde(default)]
     pub api_keys: Vec<ApiKeyConfig>,
-    
+
     /// JWT configuration
     #[serde(default)]
     pub jwt: Option<JwtConfig>,
-    
+
     /// User role mappings
     #[serde(default)]
     pub users: Vec<UserConfig>,
-    
+
     /// Default role for authenticated but unmapped users
     #[serde(default)]
     pub default_role: Option<String>,
-    
+
     /// Deny access to unmapped users (default: true)
     #[serde(default = "default_true")]
     pub deny_unmapped: bool,
-    
+
     /// Database URL for storing API keys and RBAC data
     /// If not set, will try to use the catalog's state_store database
     #[serde(default)]
@@ -93,7 +94,8 @@ pub struct ServerConfig {
     pub enable_rest_catalog: bool,
     #[serde(default = "default_true")]
     pub auto_discover_tables: bool,
-    /// Namespaces to discover tables from. If empty, discovers from all namespaces.
+    /// Namespaces to discover tables from. If empty, discovers from all
+    /// namespaces.
     #[serde(default)]
     pub auto_discover_namespaces: Vec<String>,
     #[serde(default)]

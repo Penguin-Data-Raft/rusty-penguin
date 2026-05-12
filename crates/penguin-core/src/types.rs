@@ -1,8 +1,8 @@
 //! Core type definitions
 
+use std::{collections::HashMap, fmt};
+
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::fmt;
 
 /// Represents a namespace (similar to a database schema).
 ///

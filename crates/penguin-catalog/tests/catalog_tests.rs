@@ -2,12 +2,16 @@
 //!
 //! These tests verify the public API of the catalog implementations.
 
-use penguin_catalog::memory::MemoryCatalog;
-use penguin_catalog::{CatalogConfig, NamespaceCatalog, TableCatalog, RefCatalog};
-use penguin_core::schema::IcebergType;
-use penguin_core::builder::SchemaBuilder;
-use penguin_core::types::{Namespace, TableIdentifier};
 use std::collections::HashMap;
+
+use penguin_catalog::{
+    memory::MemoryCatalog, CatalogConfig, NamespaceCatalog, RefCatalog, TableCatalog,
+};
+use penguin_core::{
+    builder::SchemaBuilder,
+    schema::IcebergType,
+    types::{Namespace, TableIdentifier},
+};
 
 // ============================================================================
 // MemoryCatalog Integration Tests
@@ -18,9 +22,7 @@ async fn test_memory_catalog_create_namespace() {
     let catalog = MemoryCatalog::new();
     let namespace = Namespace::new(vec!["test_db".to_string()]);
 
-    let result = catalog
-        .create_namespace(&namespace, HashMap::new())
-        .await;
+    let result = catalog.create_namespace(&namespace, HashMap::new()).await;
 
     assert!(result.is_ok());
 }
@@ -261,7 +263,11 @@ fn test_catalog_config_rest() {
     };
 
     match config {
-        CatalogConfig::Rest { uri, credential, warehouse } => {
+        CatalogConfig::Rest {
+            uri,
+            credential,
+            warehouse,
+        } => {
             assert_eq!(uri, "http://catalog.example.com");
             assert_eq!(credential.as_deref(), Some("token"));
             assert_eq!(warehouse.as_deref(), Some("warehouse"));
@@ -290,7 +296,9 @@ fn test_catalog_config_sql() {
 // StateStore Integration Tests
 // ============================================================================
 
-use penguin_catalog::state::{MemoryStateStore, StateStore, StateStoreConfig, StateStoreFactory, TableState, NamespaceState};
+use penguin_catalog::state::{
+    MemoryStateStore, NamespaceState, StateStore, StateStoreConfig, StateStoreFactory, TableState,
+};
 
 #[tokio::test]
 async fn test_state_store_namespace_lifecycle() {
@@ -322,15 +330,22 @@ async fn test_state_store_namespace_lifecycle() {
 #[tokio::test]
 async fn test_state_store_nested_namespaces() {
     let store = MemoryStateStore::new();
-    
+
     // Create parent and child namespaces
     let parent = Namespace::new(vec!["parent".to_string()]);
     let child1 = Namespace::new(vec!["parent".to_string(), "child1".to_string()]);
     let child2 = Namespace::new(vec!["parent".to_string(), "child2".to_string()]);
-    let grandchild = Namespace::new(vec!["parent".to_string(), "child1".to_string(), "grandchild".to_string()]);
+    let grandchild = Namespace::new(vec![
+        "parent".to_string(),
+        "child1".to_string(),
+        "grandchild".to_string(),
+    ]);
 
     for ns in [&parent, &child1, &child2, &grandchild] {
-        store.put_namespace(ns, NamespaceState::new(HashMap::new())).await.unwrap();
+        store
+            .put_namespace(ns, NamespaceState::new(HashMap::new()))
+            .await
+            .unwrap();
     }
 
     // List top-level
@@ -362,7 +377,10 @@ async fn test_state_store_table_lifecycle() {
     // Load table
     let retrieved = store.get_table(&table_id).await.unwrap();
     assert!(retrieved.is_some());
-    assert_eq!(retrieved.unwrap().metadata.location, "/warehouse/test_table");
+    assert_eq!(
+        retrieved.unwrap().metadata.location,
+        "/warehouse/test_table"
+    );
 
     // List tables in namespace
     let tables = store.list_table_keys(&namespace).await.unwrap();
@@ -386,7 +404,10 @@ async fn test_state_store_table_soft_delete_and_restore() {
     let table_id = TableIdentifier::new(namespace.clone(), "recoverable".to_string());
 
     let metadata = create_test_table_metadata("recoverable");
-    store.put_table(&table_id, TableState::new(metadata)).await.unwrap();
+    store
+        .put_table(&table_id, TableState::new(metadata))
+        .await
+        .unwrap();
 
     // Soft delete
     store.delete_table(&table_id).await.unwrap();
@@ -404,12 +425,15 @@ async fn test_state_store_table_soft_delete_and_restore() {
 async fn test_state_store_garbage_collection() {
     let store = MemoryStateStore::new();
     let namespace = Namespace::new(vec!["gc_test".to_string()]);
-    
+
     // Create and delete multiple tables
     for i in 0..5 {
         let table_id = TableIdentifier::new(namespace.clone(), format!("table_{}", i));
         let metadata = create_test_table_metadata(&format!("table_{}", i));
-        store.put_table(&table_id, TableState::new(metadata)).await.unwrap();
+        store
+            .put_table(&table_id, TableState::new(metadata))
+            .await
+            .unwrap();
         store.delete_table(&table_id).await.unwrap();
     }
 
@@ -430,7 +454,7 @@ async fn test_state_store_garbage_collection() {
 #[tokio::test]
 async fn test_state_store_health_and_stats() {
     let store = MemoryStateStore::new();
-    
+
     // Health check should pass
     assert!(store.health_check().await.unwrap());
 
@@ -442,13 +466,25 @@ async fn test_state_store_health_and_stats() {
 
     // Add some data
     let ns = Namespace::new(vec!["stats_test".to_string()]);
-    store.put_namespace(&ns, NamespaceState::new(HashMap::new())).await.unwrap();
-    
+    store
+        .put_namespace(&ns, NamespaceState::new(HashMap::new()))
+        .await
+        .unwrap();
+
     let table_id = TableIdentifier::new(ns.clone(), "t1".to_string());
-    store.put_table(&table_id, TableState::new(create_test_table_metadata("t1"))).await.unwrap();
+    store
+        .put_table(&table_id, TableState::new(create_test_table_metadata("t1")))
+        .await
+        .unwrap();
 
     let table_id2 = TableIdentifier::new(ns.clone(), "t2".to_string());
-    store.put_table(&table_id2, TableState::new(create_test_table_metadata("t2"))).await.unwrap();
+    store
+        .put_table(
+            &table_id2,
+            TableState::new(create_test_table_metadata("t2")),
+        )
+        .await
+        .unwrap();
     store.delete_table(&table_id2).await.unwrap();
 
     // Check stats again
@@ -460,8 +496,10 @@ async fn test_state_store_health_and_stats() {
 
 #[tokio::test]
 async fn test_state_store_factory_memory() {
-    let store = StateStoreFactory::create(StateStoreConfig::Memory).await.unwrap();
-    
+    let store = StateStoreFactory::create(StateStoreConfig::Memory)
+        .await
+        .unwrap();
+
     assert_eq!(store.store_type(), "fast-memory");
     assert!(store.health_check().await.unwrap());
 }
@@ -478,16 +516,24 @@ async fn test_memory_catalog_create_branch() {
     let namespace = Namespace::new(vec!["branch_test".to_string()]);
     let table_id = TableIdentifier::new(namespace.clone(), "branched_table".to_string());
 
-    catalog.create_namespace(&namespace, HashMap::new()).await.unwrap();
+    catalog
+        .create_namespace(&namespace, HashMap::new())
+        .await
+        .unwrap();
 
     let schema = SchemaBuilder::new()
         .add_required_field(1, "id", IcebergType::Long)
         .build();
 
-    catalog.create_table(&table_id, schema, None, HashMap::new()).await.unwrap();
+    catalog
+        .create_table(&table_id, schema, None, HashMap::new())
+        .await
+        .unwrap();
 
     // Create a branch from main (the default branch)
-    let result = catalog.create_branch(&table_id, "dev", RefSource::main(), None, None).await;
+    let result = catalog
+        .create_branch(&table_id, "dev", RefSource::main(), None, None)
+        .await;
     // May succeed or fail depending on whether main has a valid snapshot
     assert!(result.is_ok() || result.is_err());
 }
@@ -498,16 +544,30 @@ async fn test_memory_catalog_create_branch_from_ref() {
     let namespace = Namespace::new(vec!["branch_ref_test".to_string()]);
     let table_id = TableIdentifier::new(namespace.clone(), "ref_branched_table".to_string());
 
-    catalog.create_namespace(&namespace, HashMap::new()).await.unwrap();
+    catalog
+        .create_namespace(&namespace, HashMap::new())
+        .await
+        .unwrap();
 
     let schema = SchemaBuilder::new()
         .add_required_field(1, "id", IcebergType::Long)
         .build();
 
-    catalog.create_table(&table_id, schema, None, HashMap::new()).await.unwrap();
+    catalog
+        .create_table(&table_id, schema, None, HashMap::new())
+        .await
+        .unwrap();
 
     // Create using RefSource::from_ref
-    let result = catalog.create_branch(&table_id, "feature", RefSource::from_ref("main"), None, None).await;
+    let result = catalog
+        .create_branch(
+            &table_id,
+            "feature",
+            RefSource::from_ref("main"),
+            None,
+            None,
+        )
+        .await;
     assert!(result.is_ok() || result.is_err());
 }
 
@@ -517,13 +577,19 @@ async fn test_memory_catalog_list_refs() {
     let namespace = Namespace::new(vec!["refs_test".to_string()]);
     let table_id = TableIdentifier::new(namespace.clone(), "refs_table".to_string());
 
-    catalog.create_namespace(&namespace, HashMap::new()).await.unwrap();
+    catalog
+        .create_namespace(&namespace, HashMap::new())
+        .await
+        .unwrap();
 
     let schema = SchemaBuilder::new()
         .add_required_field(1, "id", IcebergType::Long)
         .build();
 
-    catalog.create_table(&table_id, schema, None, HashMap::new()).await.unwrap();
+    catalog
+        .create_table(&table_id, schema, None, HashMap::new())
+        .await
+        .unwrap();
 
     // List refs - table starts with 'main' branch
     let refs = catalog.list_refs(&table_id).await.unwrap();
@@ -536,7 +602,7 @@ async fn test_memory_catalog_list_refs() {
 // ============================================================================
 
 fn create_test_table_metadata(name: &str) -> penguin_core::table::TableMetadata {
-    use penguin_core::schema::{Schema, SchemaField, IcebergType};
+    use penguin_core::schema::{IcebergType, Schema, SchemaField};
 
     penguin_core::table::TableMetadata {
         format_version: 2,

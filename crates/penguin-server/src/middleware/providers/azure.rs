@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use super::super::auth_provider::{
-    AuthError, AuthenticatedIdentity, CloudAuthProvider, Credentials,
-    ProviderMetadata, ProviderType,
+    AuthError, AuthenticatedIdentity, CloudAuthProvider, Credentials, ProviderMetadata,
+    ProviderType,
 };
 
 /// Azure AD token claims
@@ -61,11 +61,11 @@ impl AzureAdProvider {
             return Err(AuthError::InvalidCredentials);
         }
 
-        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
         let payload = URL_SAFE_NO_PAD
             .decode(parts[1])
             .map_err(|_| AuthError::InvalidCredentials)?;
-        
+
         let claims: AzureTokenClaims = serde_json::from_slice(&payload)
             .map_err(|e| AuthError::ProviderError(format!("Invalid token claims: {}", e)))?;
 
@@ -100,7 +100,10 @@ impl CloudAuthProvider for AzureAdProvider {
         )
     }
 
-    async fn authenticate(&self, credentials: &Credentials) -> Result<AuthenticatedIdentity, AuthError> {
+    async fn authenticate(
+        &self,
+        credentials: &Credentials,
+    ) -> Result<AuthenticatedIdentity, AuthError> {
         let token = match credentials {
             Credentials::AzureToken(t) => t,
             Credentials::Bearer(t) => t, // Azure tokens often come as Bearer
@@ -110,11 +113,15 @@ impl CloudAuthProvider for AzureAdProvider {
         let claims = self.validate_token(token).await?;
 
         // Use UPN (email) > name > oid for identity
-        let id = claims.upn.clone()
+        let id = claims
+            .upn
+            .clone()
             .or_else(|| claims.appid.clone())
             .unwrap_or_else(|| claims.oid.clone());
 
-        let name = claims.name.clone()
+        let name = claims
+            .name
+            .clone()
             .or_else(|| claims.upn.clone())
             .unwrap_or_else(|| claims.oid.clone());
 

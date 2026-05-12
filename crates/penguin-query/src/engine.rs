@@ -35,17 +35,20 @@
 //!     .build()?;
 //! ```
 
-use crate::catalog_provider::PenguinCatalogProvider;
-use crate::branch_sql::{parse_branch_sql, BranchSource, BranchSqlResult, VersionRef};
-use crate::table_provider::IcebergTableProvider;
+use std::sync::Arc;
+
 use datafusion::{
     execution::context::{SessionConfig, SessionContext},
     prelude::*,
 };
 use penguin_catalog::{Catalog, RefSource};
-use penguin_core::types::Namespace;
-use penguin_core::{PenguinError, Result};
-use std::sync::Arc;
+use penguin_core::{types::Namespace, PenguinError, Result};
+
+use crate::{
+    branch_sql::{parse_branch_sql, BranchSource, BranchSqlResult, VersionRef},
+    catalog_provider::PenguinCatalogProvider,
+    table_provider::IcebergTableProvider,
+};
 
 /// Convert BranchSource (SQL parsing) to RefSource (catalog trait)
 impl From<BranchSource> for RefSource {
@@ -214,8 +217,8 @@ impl QueryEngineBuilder {
 
     /// Enable or disable the information schema.
     ///
-    /// When enabled, you can query metadata tables like `information_schema.tables`.
-    /// Default: true
+    /// When enabled, you can query metadata tables like
+    /// `information_schema.tables`. Default: true
     pub fn enable_information_schema(mut self, enable: bool) -> Self {
         self.config.information_schema = enable;
         self
@@ -355,7 +358,11 @@ impl QueryEngine {
     /// Create a new query engine with custom configuration.
     ///
     /// This is typically called via `QueryEngineBuilder::build()`.
-    pub fn with_config(catalog: Arc<dyn Catalog>, file_io: Arc<penguin_storage::FileIO>, config: QueryEngineConfig) -> Self {
+    pub fn with_config(
+        catalog: Arc<dyn Catalog>,
+        file_io: Arc<penguin_storage::FileIO>,
+        config: QueryEngineConfig,
+    ) -> Self {
         let session_config = SessionConfig::new()
             .with_information_schema(config.information_schema)
             .with_default_catalog_and_schema(&config.default_catalog, &config.default_schema)
@@ -365,18 +372,28 @@ impl QueryEngine {
 
         // Apply memory limit if set
         if let Some(_limit) = config.memory_limit {
-            // Note: DataFusion memory limit is set via RuntimeEnv, not SessionConfig
-            // This would need additional setup with MemoryPool
-            // For now, we store it in config for future use
+            // Note: DataFusion memory limit is set via RuntimeEnv, not
+            // SessionConfig This would need additional setup with
+            // MemoryPool For now, we store it in config for future
+            // use
         }
 
         let ctx = SessionContext::new_with_config(session_config);
 
         // Register the catalog provider with FileIO for data access
-        let catalog_provider = Arc::new(PenguinCatalogProvider::new(catalog.clone(), file_io.clone()));
+        let catalog_provider = Arc::new(PenguinCatalogProvider::new(
+            catalog.clone(),
+            file_io.clone(),
+        ));
         ctx.register_catalog(&config.default_catalog, catalog_provider.clone());
 
-        Self { ctx, config, catalog_provider, catalog, file_io }
+        Self {
+            ctx,
+            config,
+            catalog_provider,
+            catalog,
+            file_io,
+        }
     }
 
     /// Create a builder for configuring a new query engine.
@@ -406,17 +423,28 @@ impl QueryEngine {
     pub async fn execute_sql(&self, sql: &str) -> Result<Vec<arrow::record_batch::RecordBatch>> {
         // Parse for branch operations
         match parse_branch_sql(sql) {
-            BranchSqlResult::RegularQuery(sql) => {
-                self.execute_regular_sql(&sql).await
+            BranchSqlResult::RegularQuery(sql) => self.execute_regular_sql(&sql).await,
+            BranchSqlResult::VersionAsOf {
+                sql,
+                table,
+                version,
+            } => self.execute_version_as_of(&sql, &table, version).await,
+            BranchSqlResult::CreateBranch {
+                branch_name,
+                namespace,
+                table,
+                source,
+            } => {
+                self.execute_create_branch(&branch_name, &namespace, &table, source)
+                    .await
             }
-            BranchSqlResult::VersionAsOf { sql, table, version } => {
-                self.execute_version_as_of(&sql, &table, version).await
-            }
-            BranchSqlResult::CreateBranch { branch_name, namespace, table, source } => {
-                self.execute_create_branch(&branch_name, &namespace, &table, source).await
-            }
-            BranchSqlResult::DropBranch { branch_name, namespace, table } => {
-                self.execute_drop_branch(&branch_name, &namespace, &table).await
+            BranchSqlResult::DropBranch {
+                branch_name,
+                namespace,
+                table,
+            } => {
+                self.execute_drop_branch(&branch_name, &namespace, &table)
+                    .await
             }
             BranchSqlResult::ShowBranches { namespace, table } => {
                 self.execute_show_branches(&namespace, &table).await
@@ -424,20 +452,41 @@ impl QueryEngine {
             BranchSqlResult::ShowSnapshots { namespace, table } => {
                 self.execute_show_snapshots(&namespace, &table).await
             }
-            BranchSqlResult::MergeBranch { source_branch, target_branch, namespace, table } => {
-                self.execute_merge_branch(&source_branch, &target_branch, &namespace, &table).await
+            BranchSqlResult::MergeBranch {
+                source_branch,
+                target_branch,
+                namespace,
+                table,
+            } => {
+                self.execute_merge_branch(&source_branch, &target_branch, &namespace, &table)
+                    .await
             }
-            BranchSqlResult::FastForward { branch_name, to_branch, namespace, table } => {
-                self.execute_fast_forward(&branch_name, &to_branch, &namespace, &table).await
+            BranchSqlResult::FastForward {
+                branch_name,
+                to_branch,
+                namespace,
+                table,
+            } => {
+                self.execute_fast_forward(&branch_name, &to_branch, &namespace, &table)
+                    .await
             }
-            BranchSqlResult::CherryPick { snapshot_id, to_branch, namespace, table } => {
-                self.execute_cherry_pick(snapshot_id, &to_branch, &namespace, &table).await
+            BranchSqlResult::CherryPick {
+                snapshot_id,
+                to_branch,
+                namespace,
+                table,
+            } => {
+                self.execute_cherry_pick(snapshot_id, &to_branch, &namespace, &table)
+                    .await
             }
         }
     }
 
     /// Execute a regular SQL query without branch operations.
-    async fn execute_regular_sql(&self, sql: &str) -> Result<Vec<arrow::record_batch::RecordBatch>> {
+    async fn execute_regular_sql(
+        &self,
+        sql: &str,
+    ) -> Result<Vec<arrow::record_batch::RecordBatch>> {
         let df = self
             .ctx
             .sql(sql)
@@ -484,21 +533,29 @@ impl QueryEngine {
         let provider = match version {
             VersionRef::RefName(ref_name) => {
                 IcebergTableProvider::with_branch(metadata, self.file_io.clone(), &ref_name)
-                    .map_err(|e| PenguinError::Query(format!("Failed to query branch '{}': {}", ref_name, e)))?
+                    .map_err(|e| {
+                        PenguinError::Query(format!("Failed to query branch '{}': {}", ref_name, e))
+                    })?
             }
             VersionRef::SnapshotId(snapshot_id) => {
                 IcebergTableProvider::with_snapshot(metadata, self.file_io.clone(), snapshot_id)
-                    .map_err(|e| PenguinError::Query(format!("Failed to query snapshot {}: {}", snapshot_id, e)))?
+                    .map_err(|e| {
+                        PenguinError::Query(format!(
+                            "Failed to query snapshot {}: {}",
+                            snapshot_id, e
+                        ))
+                    })?
             }
         };
 
         // Create a temporary context for this query
         let temp_ctx = SessionContext::new();
-        
+
         // Register the table with just the simple table name (not namespace.table)
         // because the temporary context doesn't have the namespace registered
         let simple_table_name = table_name.split('.').last().unwrap_or(table_name);
-        temp_ctx.register_table(simple_table_name, Arc::new(provider))
+        temp_ctx
+            .register_table(simple_table_name, Arc::new(provider))
             .map_err(|e| PenguinError::Query(format!("Failed to register table: {}", e)))?;
 
         // Rewrite the SQL to use the simple table name
@@ -526,10 +583,12 @@ impl QueryEngine {
         table: &str,
         source: BranchSource,
     ) -> Result<Vec<arrow::record_batch::RecordBatch>> {
+        use arrow::{
+            array::StringArray,
+            datatypes::{DataType, Field, Schema},
+            record_batch::RecordBatch,
+        };
         use penguin_core::types::{Namespace, TableIdentifier};
-        use arrow::array::StringArray;
-        use arrow::datatypes::{DataType, Field, Schema};
-        use arrow::record_batch::RecordBatch;
 
         let identifier = TableIdentifier::new(Namespace::from_str(namespace), table.to_string());
 
@@ -546,12 +605,16 @@ impl QueryEngine {
         self.catalog
             .create_branch(&identifier, branch_name, ref_source, None, None)
             .await
-            .map_err(|e: PenguinError| PenguinError::Query(format!("Failed to create branch: {}", e)))?;
+            .map_err(|e: PenguinError| {
+                PenguinError::Query(format!("Failed to create branch: {}", e))
+            })?;
 
         // Return success message as a result
-        let schema = Arc::new(Schema::new(vec![
-            Field::new("result", DataType::Utf8, false),
-        ]));
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "result",
+            DataType::Utf8,
+            false,
+        )]));
         let result = RecordBatch::try_new(
             schema,
             vec![Arc::new(StringArray::from(vec![format!(
@@ -571,10 +634,12 @@ impl QueryEngine {
         namespace: &str,
         table: &str,
     ) -> Result<Vec<arrow::record_batch::RecordBatch>> {
+        use arrow::{
+            array::StringArray,
+            datatypes::{DataType, Field, Schema},
+            record_batch::RecordBatch,
+        };
         use penguin_core::types::{Namespace, TableIdentifier};
-        use arrow::array::StringArray;
-        use arrow::datatypes::{DataType, Field, Schema};
-        use arrow::record_batch::RecordBatch;
 
         let identifier = TableIdentifier::new(Namespace::from_str(namespace), table.to_string());
 
@@ -583,9 +648,11 @@ impl QueryEngine {
             .await
             .map_err(|e| PenguinError::Query(format!("Failed to drop branch: {}", e)))?;
 
-        let schema = Arc::new(Schema::new(vec![
-            Field::new("result", DataType::Utf8, false),
-        ]));
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "result",
+            DataType::Utf8,
+            false,
+        )]));
         let result = RecordBatch::try_new(
             schema,
             vec![Arc::new(StringArray::from(vec![format!(
@@ -604,10 +671,12 @@ impl QueryEngine {
         namespace: &str,
         table: &str,
     ) -> Result<Vec<arrow::record_batch::RecordBatch>> {
+        use arrow::{
+            array::{Int64Array, StringArray},
+            datatypes::{DataType, Field, Schema},
+            record_batch::RecordBatch,
+        };
         use penguin_core::types::{Namespace, TableIdentifier};
-        use arrow::array::{Int64Array, StringArray};
-        use arrow::datatypes::{DataType, Field, Schema};
-        use arrow::record_batch::RecordBatch;
 
         let identifier = TableIdentifier::new(Namespace::from_str(namespace), table.to_string());
 
@@ -655,10 +724,12 @@ impl QueryEngine {
         namespace: &str,
         table: &str,
     ) -> Result<Vec<arrow::record_batch::RecordBatch>> {
+        use arrow::{
+            array::{Int64Array, StringArray},
+            datatypes::{DataType, Field, Schema},
+            record_batch::RecordBatch,
+        };
         use penguin_core::types::{Namespace, TableIdentifier};
-        use arrow::array::{Int64Array, StringArray};
-        use arrow::datatypes::{DataType, Field, Schema};
-        use arrow::record_batch::RecordBatch;
 
         let identifier = TableIdentifier::new(Namespace::from_str(namespace), table.to_string());
 
@@ -716,22 +787,32 @@ impl QueryEngine {
         namespace: &str,
         table: &str,
     ) -> Result<Vec<arrow::record_batch::RecordBatch>> {
-        use penguin_core::types::{Namespace, TableIdentifier};
+        use arrow::{
+            array::StringArray,
+            datatypes::{DataType, Field, Schema},
+            record_batch::RecordBatch,
+        };
         use penguin_catalog::traits::MergeStrategy;
-        use arrow::array::StringArray;
-        use arrow::datatypes::{DataType, Field, Schema};
-        use arrow::record_batch::RecordBatch;
+        use penguin_core::types::{Namespace, TableIdentifier};
 
         let identifier = TableIdentifier::new(Namespace::from_str(namespace), table.to_string());
 
         let merge_result = self
             .catalog
-            .merge_branch(&identifier, source_branch, target_branch, MergeStrategy::Merge)
+            .merge_branch(
+                &identifier,
+                source_branch,
+                target_branch,
+                MergeStrategy::Merge,
+            )
             .await
             .map_err(|e| PenguinError::Query(format!("Failed to merge branch: {}", e)))?;
 
         let message = match merge_result {
-            penguin_catalog::traits::MergeResult::Success { merged_snapshot_id, commits_merged } => {
+            penguin_catalog::traits::MergeResult::Success {
+                merged_snapshot_id,
+                commits_merged,
+            } => {
                 format!(
                     "Successfully merged '{}' into '{}' on {}.{} (new snapshot: {}, {} commits merged)",
                     source_branch, target_branch, namespace, table, merged_snapshot_id, commits_merged
@@ -740,19 +821,20 @@ impl QueryEngine {
             penguin_catalog::traits::MergeResult::Conflict(conflicts) => {
                 format!(
                     "Merge conflict: {} conflicts between '{}' and '{}'",
-                    conflicts.len(), source_branch, target_branch
+                    conflicts.len(),
+                    source_branch,
+                    target_branch
                 )
             }
         };
 
-        let schema = Arc::new(Schema::new(vec![
-            Field::new("result", DataType::Utf8, false),
-        ]));
-        let result = RecordBatch::try_new(
-            schema,
-            vec![Arc::new(StringArray::from(vec![message]))],
-        )
-        .map_err(|e| PenguinError::Query(format!("Failed to create result: {}", e)))?;
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "result",
+            DataType::Utf8,
+            false,
+        )]));
+        let result = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(vec![message]))])
+            .map_err(|e| PenguinError::Query(format!("Failed to create result: {}", e)))?;
 
         Ok(vec![result])
     }
@@ -765,10 +847,12 @@ impl QueryEngine {
         namespace: &str,
         table: &str,
     ) -> Result<Vec<arrow::record_batch::RecordBatch>> {
+        use arrow::{
+            array::StringArray,
+            datatypes::{DataType, Field, Schema},
+            record_batch::RecordBatch,
+        };
         use penguin_core::types::{Namespace, TableIdentifier};
-        use arrow::array::StringArray;
-        use arrow::datatypes::{DataType, Field, Schema};
-        use arrow::record_batch::RecordBatch;
 
         let identifier = TableIdentifier::new(Namespace::from_str(namespace), table.to_string());
 
@@ -796,14 +880,13 @@ impl QueryEngine {
             branch_name, to_branch, namespace, table, target_snapshot_id
         );
 
-        let schema = Arc::new(Schema::new(vec![
-            Field::new("result", DataType::Utf8, false),
-        ]));
-        let result = RecordBatch::try_new(
-            schema,
-            vec![Arc::new(StringArray::from(vec![message]))],
-        )
-        .map_err(|e| PenguinError::Query(format!("Failed to create result: {}", e)))?;
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "result",
+            DataType::Utf8,
+            false,
+        )]));
+        let result = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(vec![message]))])
+            .map_err(|e| PenguinError::Query(format!("Failed to create result: {}", e)))?;
 
         Ok(vec![result])
     }
@@ -816,10 +899,12 @@ impl QueryEngine {
         namespace: &str,
         table: &str,
     ) -> Result<Vec<arrow::record_batch::RecordBatch>> {
+        use arrow::{
+            array::StringArray,
+            datatypes::{DataType, Field, Schema},
+            record_batch::RecordBatch,
+        };
         use penguin_core::types::{Namespace, TableIdentifier};
-        use arrow::array::StringArray;
-        use arrow::datatypes::{DataType, Field, Schema};
-        use arrow::record_batch::RecordBatch;
 
         let identifier = TableIdentifier::new(Namespace::from_str(namespace), table.to_string());
 
@@ -834,14 +919,13 @@ impl QueryEngine {
             snapshot_id, to_branch, namespace, table, new_snapshot_id
         );
 
-        let schema = Arc::new(Schema::new(vec![
-            Field::new("result", DataType::Utf8, false),
-        ]));
-        let result = RecordBatch::try_new(
-            schema,
-            vec![Arc::new(StringArray::from(vec![message]))],
-        )
-        .map_err(|e| PenguinError::Query(format!("Failed to create result: {}", e)))?;
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "result",
+            DataType::Utf8,
+            false,
+        )]));
+        let result = RecordBatch::try_new(schema, vec![Arc::new(StringArray::from(vec![message]))])
+            .map_err(|e| PenguinError::Query(format!("Failed to create result: {}", e)))?;
 
         Ok(vec![result])
     }
@@ -920,12 +1004,18 @@ impl QueryEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use penguin_catalog::memory::MemoryCatalog;
     use penguin_storage::{FileIO, FileIOConfig};
 
+    use super::*;
+
     fn test_file_io() -> Arc<penguin_storage::FileIO> {
-        Arc::new(FileIO::from_config(FileIOConfig::Local { root: "/tmp".to_string() }).unwrap())
+        Arc::new(
+            FileIO::from_config(FileIOConfig::Local {
+                root: "/tmp".to_string(),
+            })
+            .unwrap(),
+        )
     }
 
     #[tokio::test]
@@ -1004,10 +1094,7 @@ mod tests {
             .build()
             .expect("Failed to build query engine");
 
-        assert_eq!(
-            engine.config().memory_limit,
-            Some(2 * 1024 * 1024 * 1024)
-        );
+        assert_eq!(engine.config().memory_limit, Some(2 * 1024 * 1024 * 1024));
     }
 
     #[test]
@@ -1029,7 +1116,7 @@ mod tests {
             .with_file_io(file_io)
             .build()
             .expect("Failed to build");
-        
+
         assert!(engine.context().catalog("penguin").is_some());
     }
 }

@@ -2,15 +2,18 @@
 //!
 //! This module provides the integration between Penguin's Iceberg catalog
 //! and Apache DataFusion's catalog system. It enables SQL queries against
-//! Iceberg tables by implementing DataFusion's CatalogProvider and SchemaProvider traits.
+//! Iceberg tables by implementing DataFusion's CatalogProvider and
+//! SchemaProvider traits.
 
-use crate::table_provider::IcebergTableProvider;
+use std::{any::Any, collections::HashMap, sync::Arc};
+
 use datafusion::catalog::{CatalogProvider, SchemaProvider};
 use penguin_catalog::Catalog;
 use penguin_core::types::Namespace;
 use penguin_storage::FileIO;
-use std::{any::Any, collections::HashMap, sync::Arc};
 use tokio::sync::RwLock;
+
+use crate::table_provider::IcebergTableProvider;
 
 /// Penguin catalog provider for DataFusion.
 ///
@@ -40,10 +43,10 @@ impl PenguinCatalogProvider {
     /// catalog view is up to date.
     pub async fn refresh(&self) -> penguin_core::Result<()> {
         let namespaces = self.catalog.list_namespaces(None).await?;
-        
+
         let mut schemas = self.schemas.write().await;
         schemas.clear();
-        
+
         for ns in namespaces {
             let name = ns.to_string();
             let provider = Arc::new(PenguinSchemaProvider::new(
@@ -57,7 +60,7 @@ impl PenguinCatalogProvider {
             }
             schemas.insert(name, provider);
         }
-        
+
         Ok(())
     }
 }
@@ -82,7 +85,9 @@ impl CatalogProvider for PenguinCatalogProvider {
     fn schema(&self, name: &str) -> Option<Arc<dyn SchemaProvider>> {
         // Return cached schema provider
         match self.schemas.try_read() {
-            Ok(schemas) => schemas.get(name).map(|s| s.clone() as Arc<dyn SchemaProvider>),
+            Ok(schemas) => schemas
+                .get(name)
+                .map(|s| s.clone() as Arc<dyn SchemaProvider>),
             Err(_) => {
                 tracing::warn!("Could not acquire read lock for schema {}", name);
                 None
@@ -120,18 +125,18 @@ impl PenguinSchemaProvider {
     /// Refresh the cached table list from the catalog.
     pub async fn refresh(&self) -> penguin_core::Result<()> {
         let tables = self.catalog.list_tables(&self.namespace).await?;
-        
+
         let mut table_names = self.table_names.write().await;
         table_names.clear();
-        
+
         for table_id in &tables {
             table_names.push(table_id.name.clone());
         }
-        
+
         // Clear cached table providers so they'll be reloaded on next access
         let mut cached_tables = self.tables.write().await;
         cached_tables.clear();
-        
+
         Ok(())
     }
 
@@ -198,7 +203,9 @@ impl SchemaProvider for PenguinSchemaProvider {
     ) -> datafusion::error::Result<Option<Arc<dyn datafusion::datasource::TableProvider>>> {
         // Load table from catalog and create provider
         match self.get_or_load_table(name).await {
-            Some(provider) => Ok(Some(provider as Arc<dyn datafusion::datasource::TableProvider>)),
+            Some(provider) => Ok(Some(
+                provider as Arc<dyn datafusion::datasource::TableProvider>,
+            )),
             None => Ok(None),
         }
     }

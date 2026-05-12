@@ -1,15 +1,17 @@
 //! Catalog Configuration and Factory
 //!
-//! This module provides catalog configuration types and the unified `Catalog` trait
-//! that combines all catalog operations.
+//! This module provides catalog configuration types and the unified `Catalog`
+//! trait that combines all catalog operations.
 //!
 //! # Architecture
 //!
 //! The `Catalog` trait is a super-trait combining:
-//! - [`NamespaceCatalog`](crate::traits::NamespaceCatalog): Namespace CRUD operations
-//! - [`TableCatalog`](crate::traits::TableCatalog): Table CRUD operations  
+//! - [`NamespaceCatalog`](crate::traits::NamespaceCatalog): Namespace CRUD
+//!   operations
+//! - [`TableCatalog`](crate::traits::TableCatalog): Table CRUD operations
 //! - [`RefCatalog`](crate::traits::RefCatalog): Branch and tag operations
-//! - [`MergeCatalog`](crate::traits::MergeCatalog): Merge and cherry-pick operations
+//! - [`MergeCatalog`](crate::traits::MergeCatalog): Merge and cherry-pick
+//!   operations
 //!
 //! This allows the REST and SQL APIs to use a single `Arc<dyn Catalog>` while
 //! internal implementations can compose only the traits they need.
@@ -18,9 +20,8 @@ use serde::{Deserialize, Serialize};
 
 // Re-export the combined Catalog trait from traits module
 pub use crate::traits::{
-    IcebergCatalog as Catalog,
-    NamespaceCatalog, TableCatalog, RefCatalog, MergeCatalog,
-    MergeStrategy, MergeResult, Conflict, ConflictType, SnapshotInfo,
+    Conflict, ConflictType, IcebergCatalog as Catalog, MergeCatalog, MergeResult, MergeStrategy,
+    NamespaceCatalog, RefCatalog, SnapshotInfo, TableCatalog,
 };
 
 /// Configuration for catalog implementations
@@ -29,7 +30,7 @@ pub use crate::traits::{
 pub enum CatalogConfig {
     /// In-memory catalog (for testing/development)
     Memory,
-    
+
     /// SQL-backed catalog (PostgreSQL, MySQL, SQLite)
     Sql {
         /// Database connection URI
@@ -37,7 +38,7 @@ pub enum CatalogConfig {
         /// Warehouse location for table data
         warehouse: String,
     },
-    
+
     /// Remote REST catalog client
     Rest {
         /// Catalog server URI
@@ -47,7 +48,7 @@ pub enum CatalogConfig {
         /// Warehouse identifier
         warehouse: Option<String>,
     },
-    
+
     /// AWS Glue catalog
     Glue {
         /// AWS region
@@ -67,7 +68,7 @@ pub enum CatalogConfig {
         /// Recommended: use DynamoDB or SQL for production
         state_store: Option<crate::state::StateStoreConfig>,
     },
-    
+
     /// State store backed catalog (new architecture)
     #[serde(rename = "statestore")]
     StateBacked {

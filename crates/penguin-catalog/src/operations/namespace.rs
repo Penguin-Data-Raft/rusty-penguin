@@ -3,28 +3,35 @@
 //! Business logic for namespace operations.
 //! This is independent of the storage backend.
 
-use crate::error::CatalogError;
 use std::collections::HashMap;
+
+use crate::error::CatalogError;
 
 /// Validates a namespace name
 pub fn validate_namespace_name(namespace: &str) -> Result<(), CatalogError> {
     if namespace.is_empty() {
-        return Err(CatalogError::InvalidInput("Namespace name cannot be empty".to_string()));
+        return Err(CatalogError::InvalidInput(
+            "Namespace name cannot be empty".to_string(),
+        ));
     }
 
     // Check for invalid characters
     if namespace.contains('\0') {
-        return Err(CatalogError::InvalidInput("Namespace name contains invalid characters".to_string()));
+        return Err(CatalogError::InvalidInput(
+            "Namespace name contains invalid characters".to_string(),
+        ));
     }
 
     // Namespace parts validation (e.g., "a.b.c")
     for part in namespace.split('.') {
         if part.is_empty() {
-            return Err(CatalogError::InvalidInput("Namespace contains empty parts".to_string()));
+            return Err(CatalogError::InvalidInput(
+                "Namespace contains empty parts".to_string(),
+            ));
         }
         if part.starts_with('_') || part.starts_with('-') {
             return Err(CatalogError::InvalidInput(
-                "Namespace parts cannot start with underscore or hyphen".to_string()
+                "Namespace parts cannot start with underscore or hyphen".to_string(),
             ));
         }
     }
@@ -33,10 +40,14 @@ pub fn validate_namespace_name(namespace: &str) -> Result<(), CatalogError> {
 }
 
 /// Validates namespace properties
-pub fn validate_namespace_properties(properties: &HashMap<String, String>) -> Result<(), CatalogError> {
+pub fn validate_namespace_properties(
+    properties: &HashMap<String, String>,
+) -> Result<(), CatalogError> {
     for (key, _value) in properties {
         if key.is_empty() {
-            return Err(CatalogError::InvalidInput("Property key cannot be empty".to_string()));
+            return Err(CatalogError::InvalidInput(
+                "Property key cannot be empty".to_string(),
+            ));
         }
     }
     Ok(())
@@ -77,7 +88,9 @@ impl NamespaceOperations {
 
     /// Get the parent namespace
     pub fn get_parent(namespace: &str) -> Option<String> {
-        namespace.rsplit_once('.').map(|(parent, _)| parent.to_string())
+        namespace
+            .rsplit_once('.')
+            .map(|(parent, _)| parent.to_string())
     }
 
     /// Get all parent namespaces (from root to immediate parent)
@@ -116,7 +129,10 @@ mod tests {
     #[test]
     fn test_is_parent_of() {
         assert!(NamespaceOperations::is_parent_of("db", "db.schema"));
-        assert!(NamespaceOperations::is_parent_of("db.schema", "db.schema.table"));
+        assert!(NamespaceOperations::is_parent_of(
+            "db.schema",
+            "db.schema.table"
+        ));
         assert!(!NamespaceOperations::is_parent_of("db", "other"));
         assert!(!NamespaceOperations::is_parent_of("db", "db"));
     }

@@ -30,15 +30,17 @@
 //! └─────────────────────────────────────────────────────────────────┘
 //! ```
 
-use super::{NamespaceState, StateStore, StateStoreStats, StateTransaction, TableState};
+use std::sync::Arc;
+
 use dashmap::DashMap;
 use penguin_core::{
     types::{Namespace, TableIdentifier},
     Result,
 };
-use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, info};
+
+use super::{NamespaceState, StateStore, StateStoreStats, StateTransaction, TableState};
 
 // ============================================================================
 // Cached State Store
@@ -74,7 +76,10 @@ impl CachedStateStore {
     ///
     /// This does NOT preload data. Call `preload()` to warm the cache.
     pub fn new(backing: Arc<dyn StateStore>) -> Self {
-        info!("Creating cached state store (backing: {})", backing.store_type());
+        info!(
+            "Creating cached state store (backing: {})",
+            backing.store_type()
+        );
         Self {
             namespaces: DashMap::new(),
             tables: DashMap::new(),
@@ -111,7 +116,7 @@ impl CachedStateStore {
         // Load all namespaces
         let namespaces = self.backing.list_namespace_keys(None).await?;
         let ns_count = namespaces.len();
-        
+
         for ns in namespaces {
             if let Some(state) = self.backing.get_namespace(&ns).await? {
                 self.namespaces.insert(Self::namespace_key(&ns), state);
@@ -121,11 +126,11 @@ impl CachedStateStore {
         // Load all tables from each namespace
         let all_ns: Vec<_> = self.namespaces.iter().map(|r| r.key().clone()).collect();
         let mut table_count = 0;
-        
+
         for ns_key in all_ns {
             let ns = Self::parse_namespace(&ns_key);
             let tables = self.backing.list_table_keys(&ns).await?;
-            
+
             for table_id in tables {
                 if let Some(state) = self.backing.get_table(&table_id).await? {
                     // Skip deleted tables in cache
@@ -226,7 +231,7 @@ impl StateStore for CachedStateStore {
     async fn list_namespace_keys(&self, parent: Option<&Namespace>) -> Result<Vec<Namespace>> {
         // Read from cache (fast path)
         let prefix = parent.map(|p| format!("{}.", Self::namespace_key(p)));
-        
+
         Ok(self
             .namespaces
             .iter()
@@ -247,7 +252,7 @@ impl StateStore for CachedStateStore {
 
     async fn get_namespace(&self, namespace: &Namespace) -> Result<Option<NamespaceState>> {
         let key = Self::namespace_key(namespace);
-        
+
         // Fast path: check cache first
         if let Some(entry) = self.namespaces.get(&key) {
             return Ok(Some(entry.clone()));
@@ -264,26 +269,26 @@ impl StateStore for CachedStateStore {
 
     async fn put_namespace(&self, namespace: &Namespace, state: NamespaceState) -> Result<()> {
         let key = Self::namespace_key(namespace);
-        
+
         // Write to cache immediately (fast)
         self.namespaces.insert(key.clone(), state.clone());
-        
+
         // Write through to backing store (may be async in production)
         self.backing.put_namespace(namespace, state).await?;
-        
+
         debug!("Cached and persisted namespace: {}", key);
         Ok(())
     }
 
     async fn delete_namespace(&self, namespace: &Namespace) -> Result<bool> {
         let key = Self::namespace_key(namespace);
-        
+
         // Remove from cache
         let was_cached = self.namespaces.remove(&key).is_some();
-        
+
         // Remove from backing store
         let was_stored = self.backing.delete_namespace(namespace).await?;
-        
+
         Ok(was_cached || was_stored)
     }
 
@@ -294,7 +299,7 @@ impl StateStore for CachedStateStore {
     async fn list_table_keys(&self, namespace: &Namespace) -> Result<Vec<TableIdentifier>> {
         let ns_key = Self::namespace_key(namespace);
         let prefix = format!("{}.", ns_key);
-        
+
         // Fast path: read from cache
         Ok(self
             .tables
@@ -319,7 +324,7 @@ impl StateStore for CachedStateStore {
 
     async fn get_table(&self, identifier: &TableIdentifier) -> Result<Option<TableState>> {
         let key = Self::table_key(identifier);
-        
+
         // Fast path: check cache first
         if let Some(entry) = self.tables.get(&key) {
             if !entry.deleted {
@@ -340,36 +345,36 @@ impl StateStore for CachedStateStore {
 
     async fn put_table(&self, identifier: &TableIdentifier, state: TableState) -> Result<()> {
         let key = Self::table_key(identifier);
-        
+
         // Write to cache immediately
         if !state.deleted {
             self.tables.insert(key.clone(), state.clone());
         } else {
             self.tables.remove(&key);
         }
-        
+
         // Write through to backing store
         self.backing.put_table(identifier, state).await?;
-        
+
         debug!("Cached and persisted table: {}", key);
         Ok(())
     }
 
     async fn delete_table(&self, identifier: &TableIdentifier) -> Result<bool> {
         let key = Self::table_key(identifier);
-        
+
         // Remove from cache immediately
         let was_cached = self.tables.remove(&key).is_some();
-        
+
         // Soft delete in backing store
         let was_stored = self.backing.delete_table(identifier).await?;
-        
+
         Ok(was_cached || was_stored)
     }
 
     async fn table_exists(&self, identifier: &TableIdentifier) -> Result<bool> {
         let key = Self::table_key(identifier);
-        
+
         // Check cache first (microseconds)
         if self.tables.contains_key(&key) {
             return Ok(true);
@@ -401,11 +406,11 @@ impl StateStore for CachedStateStore {
 
     async fn stats(&self) -> Result<StateStoreStats> {
         let mut stats = self.backing.stats().await?;
-        
+
         // Override with cache counts (more accurate for active data)
         stats.namespace_count = self.namespaces.len() as u64;
         stats.table_count = self.tables.len() as u64;
-        
+
         Ok(stats)
     }
 }
@@ -460,7 +465,7 @@ mod tests {
         // Delete namespace
         let deleted = cached.delete_namespace(&ns).await.unwrap();
         assert!(deleted);
-        
+
         let retrieved = cached.get_namespace(&ns).await.unwrap();
         assert!(retrieved.is_none());
     }
@@ -485,7 +490,7 @@ mod tests {
         let ns = Namespace::new(vec!["db".to_string(), "schema".to_string()]);
         let key = CachedStateStore::namespace_key(&ns);
         assert_eq!(key, "db.schema");
-        
+
         let parsed = CachedStateStore::parse_namespace(&key);
         assert_eq!(parsed.to_string(), "db.schema");
     }

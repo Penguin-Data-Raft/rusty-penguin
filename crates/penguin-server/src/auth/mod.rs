@@ -51,23 +51,20 @@ pub mod rbac;
 
 // Re-exports for convenience
 pub use api_keys::{
-    ApiKeyError, ApiKeyManager, ApiKeySummary, CreateApiKeyRequest,
-    CreateApiKeyResponse, KeyEnvironment, ValidatedApiKey,
+    ApiKeyError, ApiKeyManager, ApiKeySummary, CreateApiKeyRequest, CreateApiKeyResponse,
+    KeyEnvironment, ValidatedApiKey,
 };
 pub use audit::{
-    AuditAction, AuditConfig, AuditEntry, AuditError, AuditEvent,
-    AuditEventBuilder, AuditLogger, AuditOutcome, AuditQuery,
+    AuditAction, AuditConfig, AuditEntry, AuditError, AuditEvent, AuditEventBuilder, AuditLogger,
+    AuditOutcome, AuditQuery,
 };
 pub use middleware::{
-    auth_middleware, audit_request, require_permission,
-    AuthConfig, AuthContext, AuthError, AuthMethod, AuthState,
-    CacheStats, Identity, IdentityCache,
+    audit_request, auth_middleware, require_permission, AuthConfig, AuthContext, AuthError,
+    AuthMethod, AuthState, CacheStats, Identity, IdentityCache,
 };
 pub use oidc::{
-    OidcAuthenticator, OidcClaims, OidcConfig, OidcError,
-    OidcIdentity, OidcProviderConfig,
+    OidcAuthenticator, OidcClaims, OidcConfig, OidcError, OidcIdentity, OidcProviderConfig,
 };
 pub use rbac::{
-    EffectivePermissions, Permission, RbacAuthorizer, RbacError,
-    Role, RoleAssignment, RoleTemplate,
+    EffectivePermissions, Permission, RbacAuthorizer, RbacError, Role, RoleAssignment, RoleTemplate,
 };

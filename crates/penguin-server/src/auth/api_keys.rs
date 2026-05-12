@@ -66,9 +66,10 @@
 //! let key_info = api_keys.validate_key("pk_live_abc123...").await?;
 //! ```
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
-use std::sync::Arc;
 use thiserror::Error;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -258,8 +259,8 @@ pub struct ApiKeySummary {
 
 impl ApiKeySummary {
     pub fn from_key_with_roles(key: ApiKey, role_ids: Vec<Uuid>) -> Self {
-        let is_active = key.revoked_at.is_none()
-            && key.expires_at.map_or(true, |exp| exp > chrono::Utc::now());
+        let is_active =
+            key.revoked_at.is_none() && key.expires_at.map_or(true, |exp| exp > chrono::Utc::now());
 
         Self {
             id: key.id,
@@ -415,7 +416,7 @@ impl ApiKeyManager {
     }
 
     /// Hash an API key for storage using Argon2
-    /// 
+    ///
     /// Argon2 is the winner of the Password Hashing Competition and provides:
     /// - Memory-hard hashing (resistant to GPU/ASIC attacks)
     /// - Built-in salt generation
@@ -427,11 +428,11 @@ impl ApiKeyManager {
         };
 
         let salt = SaltString::generate(&mut OsRng);
-        
+
         // Use default Argon2id (hybrid of Argon2i and Argon2d)
         // This provides good resistance against both side-channel and GPU attacks
         let argon2 = Argon2::default();
-        
+
         argon2
             .hash_password(key.as_bytes(), &salt)
             .expect("Failed to hash API key")
@@ -591,7 +592,7 @@ impl ApiKeyManager {
 
         // Fetch role IDs for this key
         let role_ids: Vec<Uuid> = sqlx::query_as::<_, (Uuid,)>(
-            "SELECT role_id FROM penguin_api_key_roles WHERE api_key_id = $1"
+            "SELECT role_id FROM penguin_api_key_roles WHERE api_key_id = $1",
         )
         .bind(key.id)
         .fetch_all(&self.pool)
@@ -675,7 +676,7 @@ impl ApiKeyManager {
     /// Get role IDs for an API key
     async fn get_key_roles(&self, key_id: Uuid) -> ApiKeyResult<Vec<Uuid>> {
         let role_ids: Vec<Uuid> = sqlx::query_as::<_, (Uuid,)>(
-            "SELECT role_id FROM penguin_api_key_roles WHERE api_key_id = $1"
+            "SELECT role_id FROM penguin_api_key_roles WHERE api_key_id = $1",
         )
         .bind(key_id)
         .fetch_all(&self.pool)
@@ -688,12 +689,10 @@ impl ApiKeyManager {
 
     /// Get API key by ID
     pub async fn get_key(&self, key_id: Uuid) -> ApiKeyResult<Option<ApiKeySummary>> {
-        let key = sqlx::query_as::<_, ApiKey>(
-            "SELECT * FROM penguin_api_keys WHERE id = $1",
-        )
-        .bind(key_id)
-        .fetch_optional(&self.pool)
-        .await?;
+        let key = sqlx::query_as::<_, ApiKey>("SELECT * FROM penguin_api_keys WHERE id = $1")
+            .bind(key_id)
+            .fetch_optional(&self.pool)
+            .await?;
 
         match key {
             Some(k) => {
@@ -748,11 +747,10 @@ impl ApiKeyManager {
 
     /// List all keys (including revoked/expired)
     pub async fn list_all_keys(&self) -> ApiKeyResult<Vec<ApiKeySummary>> {
-        let keys = sqlx::query_as::<_, ApiKey>(
-            "SELECT * FROM penguin_api_keys ORDER BY created_at DESC",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let keys =
+            sqlx::query_as::<_, ApiKey>("SELECT * FROM penguin_api_keys ORDER BY created_at DESC")
+                .fetch_all(&self.pool)
+                .await?;
 
         let mut summaries = Vec::new();
         for key in keys {
@@ -793,13 +791,11 @@ impl ApiKeyManager {
         rotated_by: &str,
     ) -> ApiKeyResult<CreateApiKeyResponse> {
         // Get the old key
-        let old_key = sqlx::query_as::<_, ApiKey>(
-            "SELECT * FROM penguin_api_keys WHERE id = $1",
-        )
-        .bind(old_key_id)
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| ApiKeyError::KeyNotFound(old_key_id.to_string()))?;
+        let old_key = sqlx::query_as::<_, ApiKey>("SELECT * FROM penguin_api_keys WHERE id = $1")
+            .bind(old_key_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| ApiKeyError::KeyNotFound(old_key_id.to_string()))?;
 
         // Determine environment from old key prefix
         let env = if old_key.key_prefix.contains("test") {

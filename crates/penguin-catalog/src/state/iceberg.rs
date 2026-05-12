@@ -5,7 +5,8 @@
 //!
 //! # Architecture
 //!
-//! The state is stored as JSON files within a special `_penguin_state/` directory:
+//! The state is stored as JSON files within a special `_penguin_state/`
+//! directory:
 //!
 //! ```text
 //! s3://bucket/warehouse/_penguin_state/
@@ -36,7 +37,8 @@
 //! - Last-write-wins semantics for concurrent writes
 //! - Designed for single-server or read-heavy workloads
 
-use super::{NamespaceState, StateStore, StateStoreStats, TableState};
+use std::sync::Arc;
+
 use penguin_core::{
     error::PenguinError,
     types::{Namespace, TableIdentifier},
@@ -44,8 +46,9 @@ use penguin_core::{
 };
 use penguin_storage::FileIO;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use tracing::{debug, error, info, warn};
+
+use super::{NamespaceState, StateStore, StateStoreStats, TableState};
 
 // ============================================================================
 // Iceberg State Store
@@ -72,7 +75,8 @@ use tracing::{debug, error, info, warn};
 pub struct IcebergStateStore {
     /// FileIO for reading/writing to object storage
     file_io: Arc<FileIO>,
-    /// Base path for state files (e.g., "s3://bucket/warehouse/_penguin_state/")
+    /// Base path for state files (e.g.,
+    /// "s3://bucket/warehouse/_penguin_state/")
     base_path: String,
 }
 
@@ -129,27 +133,30 @@ impl IcebergStateStore {
         if !path.ends_with('/') {
             path.push('/');
         }
-        
+
         info!("Creating Iceberg state store at: {}", path);
-        
-        Self { file_io, base_path: path }
+
+        Self {
+            file_io,
+            base_path: path,
+        }
     }
 
     /// Initialize the state store (create manifest if not exists).
     pub async fn initialize(&self) -> Result<()> {
         let manifest_path = self.manifest_path();
-        
+
         // Check if manifest exists
         if self.file_exists(&manifest_path).await {
             info!("Found existing state manifest at {}", manifest_path);
             return Ok(());
         }
-        
+
         // Create empty manifest
         info!("Initializing new state store at {}", self.base_path);
         let manifest = StateManifest::new();
         self.write_manifest(&manifest).await?;
-        
+
         Ok(())
     }
 
@@ -178,7 +185,11 @@ impl IcebergStateStore {
 
     #[inline]
     fn table_key(identifier: &TableIdentifier) -> String {
-        format!("{}_{}", Self::namespace_key(&identifier.namespace), identifier.name)
+        format!(
+            "{}_{}",
+            Self::namespace_key(&identifier.namespace),
+            identifier.name
+        )
     }
 
     fn parse_namespace_key(key: &str) -> Namespace {
@@ -214,10 +225,9 @@ impl IcebergStateStore {
         let path = self.manifest_path();
         match self.file_io.read(&path).await {
             Ok(bytes) => {
-                let manifest: StateManifest = serde_json::from_slice(&bytes)
-                    .map_err(|e| PenguinError::Storage(
-                        format!("Failed to parse manifest: {}", e)
-                    ))?;
+                let manifest: StateManifest = serde_json::from_slice(&bytes).map_err(|e| {
+                    PenguinError::Storage(format!("Failed to parse manifest: {}", e))
+                })?;
                 Ok(manifest)
             }
             Err(e) => {
@@ -230,23 +240,23 @@ impl IcebergStateStore {
     async fn write_manifest(&self, manifest: &StateManifest) -> Result<()> {
         let path = self.manifest_path();
         let json = serde_json::to_vec_pretty(manifest)
-            .map_err(|e| PenguinError::Storage(
-                format!("Failed to serialize manifest: {}", e)
-            ))?;
-        
+            .map_err(|e| PenguinError::Storage(format!("Failed to serialize manifest: {}", e)))?;
+
         self.file_io.write(&path, bytes::Bytes::from(json)).await?;
-        debug!("Wrote manifest with {} namespaces, {} tables", 
-            manifest.namespaces.len(), manifest.tables.len());
+        debug!(
+            "Wrote manifest with {} namespaces, {} tables",
+            manifest.namespaces.len(),
+            manifest.tables.len()
+        );
         Ok(())
     }
 
     async fn read_namespace_state(&self, path: &str) -> Result<Option<NamespaceState>> {
         match self.file_io.read(path).await {
             Ok(bytes) => {
-                let state: NamespaceState = serde_json::from_slice(&bytes)
-                    .map_err(|e| PenguinError::Storage(
-                        format!("Failed to parse namespace state: {}", e)
-                    ))?;
+                let state: NamespaceState = serde_json::from_slice(&bytes).map_err(|e| {
+                    PenguinError::Storage(format!("Failed to parse namespace state: {}", e))
+                })?;
                 Ok(Some(state))
             }
             Err(_) => Ok(None),
@@ -254,21 +264,19 @@ impl IcebergStateStore {
     }
 
     async fn write_namespace_state(&self, path: &str, state: &NamespaceState) -> Result<()> {
-        let json = serde_json::to_vec_pretty(state)
-            .map_err(|e| PenguinError::Storage(
-                format!("Failed to serialize namespace state: {}", e)
-            ))?;
-        
+        let json = serde_json::to_vec_pretty(state).map_err(|e| {
+            PenguinError::Storage(format!("Failed to serialize namespace state: {}", e))
+        })?;
+
         self.file_io.write(path, bytes::Bytes::from(json)).await
     }
 
     async fn read_table_state(&self, path: &str) -> Result<Option<TableState>> {
         match self.file_io.read(path).await {
             Ok(bytes) => {
-                let state: TableState = serde_json::from_slice(&bytes)
-                    .map_err(|e| PenguinError::Storage(
-                        format!("Failed to parse table state: {}", e)
-                    ))?;
+                let state: TableState = serde_json::from_slice(&bytes).map_err(|e| {
+                    PenguinError::Storage(format!("Failed to parse table state: {}", e))
+                })?;
                 Ok(Some(state))
             }
             Err(_) => Ok(None),
@@ -276,11 +284,10 @@ impl IcebergStateStore {
     }
 
     async fn write_table_state(&self, path: &str, state: &TableState) -> Result<()> {
-        let json = serde_json::to_vec_pretty(state)
-            .map_err(|e| PenguinError::Storage(
-                format!("Failed to serialize table state: {}", e)
-            ))?;
-        
+        let json = serde_json::to_vec_pretty(state).map_err(|e| {
+            PenguinError::Storage(format!("Failed to serialize table state: {}", e))
+        })?;
+
         self.file_io.write(path, bytes::Bytes::from(json)).await
     }
 
@@ -345,7 +352,7 @@ impl StateStore for IcebergStateStore {
 
     async fn list_namespace_keys(&self, parent: Option<&Namespace>) -> Result<Vec<Namespace>> {
         let manifest = self.read_manifest().await?;
-        
+
         let mut result: Vec<Namespace> = manifest
             .namespaces
             .iter()
@@ -384,13 +391,13 @@ impl StateStore for IcebergStateStore {
     async fn put_namespace(&self, namespace: &Namespace, state: NamespaceState) -> Result<()> {
         let path = self.namespace_path(namespace);
         let key = Self::namespace_key(namespace);
-        
+
         // Write the state file
         self.write_namespace_state(&path, &state).await?;
-        
+
         // Update manifest
         self.add_namespace_to_manifest(&key).await?;
-        
+
         debug!("Persisted namespace {} to Iceberg state store", namespace);
         Ok(())
     }
@@ -398,15 +405,15 @@ impl StateStore for IcebergStateStore {
     async fn delete_namespace(&self, namespace: &Namespace) -> Result<bool> {
         let path = self.namespace_path(namespace);
         let key = Self::namespace_key(namespace);
-        
+
         // Delete the state file
         if let Err(e) = self.delete_file(&path).await {
             warn!("Failed to delete namespace file (may not exist): {}", e);
         }
-        
+
         // Update manifest
         self.remove_namespace_from_manifest(&key).await?;
-        
+
         debug!("Deleted namespace {} from Iceberg state store", namespace);
         Ok(true)
     }
@@ -418,7 +425,7 @@ impl StateStore for IcebergStateStore {
     async fn list_table_keys(&self, namespace: &Namespace) -> Result<Vec<TableIdentifier>> {
         let manifest = self.read_manifest().await?;
         let ns_prefix = format!("{}_", Self::namespace_key(namespace));
-        
+
         let mut result: Vec<TableIdentifier> = manifest
             .tables
             .iter()
@@ -443,13 +450,13 @@ impl StateStore for IcebergStateStore {
     async fn put_table(&self, identifier: &TableIdentifier, state: TableState) -> Result<()> {
         let path = self.table_path(identifier);
         let key = Self::table_key(identifier);
-        
+
         // Write the state file
         self.write_table_state(&path, &state).await?;
-        
+
         // Update manifest
         self.add_table_to_manifest(&key).await?;
-        
+
         debug!("Persisted table {} to Iceberg state store", identifier);
         Ok(())
     }
@@ -457,7 +464,7 @@ impl StateStore for IcebergStateStore {
     async fn delete_table(&self, identifier: &TableIdentifier) -> Result<bool> {
         let path = self.table_path(identifier);
         let key = Self::table_key(identifier);
-        
+
         // For soft delete, we update the state rather than deleting
         if let Some(mut state) = self.get_table(identifier).await? {
             state.soft_delete();
@@ -465,10 +472,10 @@ impl StateStore for IcebergStateStore {
             debug!("Soft-deleted table {} in Iceberg state store", identifier);
             return Ok(true);
         }
-        
+
         // Remove from manifest if hard deleting
         self.remove_table_from_manifest(&key).await?;
-        
+
         debug!("Deleted table {} from Iceberg state store", identifier);
         Ok(true)
     }
@@ -490,7 +497,7 @@ impl StateStore for IcebergStateStore {
 
     async fn stats(&self) -> Result<StateStoreStats> {
         let manifest = self.read_manifest().await?;
-        
+
         Ok(StateStoreStats {
             namespace_count: manifest.namespaces.len() as u64,
             table_count: manifest.tables.len() as u64,
@@ -521,13 +528,13 @@ mod tests {
     fn test_table_key() {
         let id = TableIdentifier::new(
             Namespace::new(vec!["default".to_string()]),
-            "users".to_string()
+            "users".to_string(),
         );
         assert_eq!(IcebergStateStore::table_key(&id), "default_users");
 
         let id = TableIdentifier::new(
             Namespace::new(vec!["prod".to_string(), "db".to_string()]),
-            "events".to_string()
+            "events".to_string(),
         );
         assert_eq!(IcebergStateStore::table_key(&id), "prod__db_events");
     }
@@ -559,7 +566,7 @@ mod tests {
 
         let json = serde_json::to_string(&manifest).unwrap();
         let parsed: StateManifest = serde_json::from_str(&json).unwrap();
-        
+
         assert_eq!(parsed.version, 1);
         assert_eq!(parsed.namespaces.len(), 2);
         assert_eq!(parsed.tables.len(), 1);

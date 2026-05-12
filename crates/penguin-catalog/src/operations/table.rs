@@ -3,26 +3,28 @@
 //! Business logic for table operations.
 //! This is independent of the storage backend.
 
-use crate::error::CatalogError;
 use penguin_core::table::{RefType, TableMetadata};
 
+use crate::error::CatalogError;
+
 /// Validates a table identifier
-pub fn validate_table_identifier(
-    namespace: &str,
-    name: &str,
-) -> Result<(), CatalogError> {
+pub fn validate_table_identifier(namespace: &str, name: &str) -> Result<(), CatalogError> {
     if namespace.is_empty() {
-        return Err(CatalogError::InvalidInput("Table namespace cannot be empty".to_string()));
+        return Err(CatalogError::InvalidInput(
+            "Table namespace cannot be empty".to_string(),
+        ));
     }
 
     if name.is_empty() {
-        return Err(CatalogError::InvalidInput("Table name cannot be empty".to_string()));
+        return Err(CatalogError::InvalidInput(
+            "Table name cannot be empty".to_string(),
+        ));
     }
 
     // Check for invalid characters in table name
     if name.contains('.') || name.contains('/') || name.contains('\\') {
         return Err(CatalogError::InvalidInput(
-            "Table name contains invalid characters".to_string()
+            "Table name contains invalid characters".to_string(),
         ));
     }
 
@@ -46,10 +48,7 @@ impl TableOperations {
     }
 
     /// Get the current snapshot for a branch
-    pub fn get_branch_snapshot(
-        metadata: &TableMetadata,
-        branch: &str,
-    ) -> Option<i64> {
+    pub fn get_branch_snapshot(metadata: &TableMetadata, branch: &str) -> Option<i64> {
         metadata.refs.get(branch).map(|r| r.snapshot_id)
     }
 
@@ -109,7 +108,7 @@ impl TableOperations {
         for (key, _value) in properties {
             if key.is_empty() {
                 return Err(CatalogError::InvalidInput(
-                    "Property key cannot be empty".to_string()
+                    "Property key cannot be empty".to_string(),
                 ));
             }
         }

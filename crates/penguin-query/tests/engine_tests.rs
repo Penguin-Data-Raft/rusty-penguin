@@ -2,11 +2,12 @@
 //!
 //! These tests verify the public API of QueryEngine and QueryEngineBuilder.
 
+use std::sync::Arc;
+
+use object_store::memory::InMemory;
 use penguin_catalog::memory::MemoryCatalog;
 use penguin_query::{QueryEngine, QueryEngineBuilder, QueryEngineConfig};
 use penguin_storage::FileIO;
-use object_store::memory::InMemory;
-use std::sync::Arc;
 
 /// Create a memory-based FileIO for testing
 fn test_file_io() -> Arc<FileIO> {

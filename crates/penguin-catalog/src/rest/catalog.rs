@@ -3,15 +3,17 @@
 //! This module provides the RestCatalog struct which implements
 //! the Catalog trait for remote REST catalog servers.
 
-use super::client::RestHttpClient;
-use super::config::RestCatalogConfig;
-use super::error::{NotFoundError, RestError, RestResult};
-use super::types::{
-    ListNamespacesResponse, ListTablesResponse, LoadTableResponse,
-    NamespaceResponse, TableIdentifier,
-};
-
 use std::collections::HashMap;
+
+use super::{
+    client::RestHttpClient,
+    config::RestCatalogConfig,
+    error::{NotFoundError, RestError, RestResult},
+    types::{
+        ListNamespacesResponse, ListTablesResponse, LoadTableResponse, NamespaceResponse,
+        TableIdentifier,
+    },
+};
 
 /// REST Catalog implementation
 ///
@@ -88,10 +90,7 @@ impl RestCatalog {
     ///
     /// # Arguments
     /// * `parent` - Optional parent namespace to list children of
-    pub async fn list_namespaces(
-        &self,
-        parent: Option<&str>,
-    ) -> RestResult<Vec<Vec<String>>> {
+    pub async fn list_namespaces(&self, parent: Option<&str>) -> RestResult<Vec<Vec<String>>> {
         let path = match parent {
             Some(ns) => format!("/v1/namespaces?parent={}", ns),
             None => "/v1/namespaces".to_string(),
@@ -104,7 +103,8 @@ impl RestCatalog {
     /// Create a new namespace
     ///
     /// # Arguments
-    /// * `namespace` - Namespace identifier (can be nested, e.g., ["db", "schema"])
+    /// * `namespace` - Namespace identifier (can be nested, e.g., ["db",
+    ///   "schema"])
     /// * `properties` - Optional properties to set on the namespace
     pub async fn create_namespace(
         &self,
@@ -268,7 +268,10 @@ fn parse_table_name(name: &str) -> RestResult<(String, String)> {
         Some((namespace, table)) => Ok((namespace.to_string(), table.to_string())),
         None => Err(RestError::NotFound(NotFoundError::new(
             "Table",
-            format!("Invalid table identifier '{}': expected 'namespace.table'", name),
+            format!(
+                "Invalid table identifier '{}': expected 'namespace.table'",
+                name
+            ),
         ))),
     }
 }

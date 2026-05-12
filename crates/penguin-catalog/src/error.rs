@@ -83,7 +83,9 @@ impl From<penguin_core::error::PenguinError> for CatalogError {
     fn from(err: penguin_core::error::PenguinError) -> Self {
         match err {
             penguin_core::error::PenguinError::TableNotFound(s) => CatalogError::TableNotFound(s),
-            penguin_core::error::PenguinError::NamespaceNotFound(s) => CatalogError::NamespaceNotFound(s),
+            penguin_core::error::PenguinError::NamespaceNotFound(s) => {
+                CatalogError::NamespaceNotFound(s)
+            }
             penguin_core::error::PenguinError::Storage(s) => CatalogError::Storage(s),
             penguin_core::error::PenguinError::Schema(s) => CatalogError::SchemaMismatch(s),
             penguin_core::error::PenguinError::Configuration(s) => CatalogError::Configuration(s),
@@ -101,20 +103,36 @@ impl From<CatalogError> for penguin_core::error::PenguinError {
     fn from(err: CatalogError) -> Self {
         match err {
             CatalogError::TableNotFound(s) => penguin_core::error::PenguinError::TableNotFound(s),
-            CatalogError::NamespaceNotFound(s) => penguin_core::error::PenguinError::NamespaceNotFound(s),
-            CatalogError::RefNotFound(s) => penguin_core::error::PenguinError::Internal(format!("Ref not found: {}", s)),
-            CatalogError::NotFound(s) => penguin_core::error::PenguinError::Internal(format!("Not found: {}", s)),
-            CatalogError::AlreadyExists(s) => penguin_core::error::PenguinError::Internal(format!("Already exists: {}", s)),
+            CatalogError::NamespaceNotFound(s) => {
+                penguin_core::error::PenguinError::NamespaceNotFound(s)
+            }
+            CatalogError::RefNotFound(s) => {
+                penguin_core::error::PenguinError::Internal(format!("Ref not found: {}", s))
+            }
+            CatalogError::NotFound(s) => {
+                penguin_core::error::PenguinError::Internal(format!("Not found: {}", s))
+            }
+            CatalogError::AlreadyExists(s) => {
+                penguin_core::error::PenguinError::Internal(format!("Already exists: {}", s))
+            }
             CatalogError::InvalidInput(s) => penguin_core::error::PenguinError::InvalidMetadata(s),
-            CatalogError::NamespaceNotEmpty(s) => penguin_core::error::PenguinError::Internal(format!("Namespace not empty: {}", s)),
-            CatalogError::MergeConflict(s) => penguin_core::error::PenguinError::Internal(format!("Merge conflict: {}", s)),
+            CatalogError::NamespaceNotEmpty(s) => {
+                penguin_core::error::PenguinError::Internal(format!("Namespace not empty: {}", s))
+            }
+            CatalogError::MergeConflict(s) => {
+                penguin_core::error::PenguinError::Internal(format!("Merge conflict: {}", s))
+            }
             CatalogError::SchemaMismatch(s) => penguin_core::error::PenguinError::Schema(s),
-            CatalogError::InvalidState(s) => penguin_core::error::PenguinError::Internal(format!("Invalid state: {}", s)),
+            CatalogError::InvalidState(s) => {
+                penguin_core::error::PenguinError::Internal(format!("Invalid state: {}", s))
+            }
             CatalogError::Storage(s) => penguin_core::error::PenguinError::Storage(s),
             CatalogError::Io(e) => penguin_core::error::PenguinError::Io(e),
             CatalogError::Serialization(e) => penguin_core::error::PenguinError::Serialization(e),
             CatalogError::Configuration(s) => penguin_core::error::PenguinError::Configuration(s),
-            CatalogError::PermissionDenied(s) => penguin_core::error::PenguinError::Internal(format!("Permission denied: {}", s)),
+            CatalogError::PermissionDenied(s) => {
+                penguin_core::error::PenguinError::Internal(format!("Permission denied: {}", s))
+            }
             CatalogError::NotImplemented(s) => penguin_core::error::PenguinError::NotImplemented(s),
             CatalogError::Internal(s) => penguin_core::error::PenguinError::Internal(s),
         }

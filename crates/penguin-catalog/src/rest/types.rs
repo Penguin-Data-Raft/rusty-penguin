@@ -3,8 +3,9 @@
 //! This module contains the data types used for REST API requests
 //! and responses, following the Iceberg REST Catalog specification.
 
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
 
 // =============================================================================
 // Namespace Types

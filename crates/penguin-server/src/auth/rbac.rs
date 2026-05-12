@@ -49,10 +49,13 @@
 //! let perms = rbac.get_user_permissions("user-123").await?;
 //! ```
 
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use thiserror::Error;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -523,7 +526,10 @@ impl RbacAuthorizer {
             .await?;
         }
 
-        tracing::info!("Seeded {} built-in roles", RoleTemplate::all_templates().len());
+        tracing::info!(
+            "Seeded {} built-in roles",
+            RoleTemplate::all_templates().len()
+        );
         Ok(())
     }
 
@@ -539,7 +545,8 @@ impl RbacAuthorizer {
         permissions: Vec<Permission>,
     ) -> RbacResult<Role> {
         let id = Uuid::new_v4();
-        let perm_strings: Vec<String> = permissions.iter().map(|p| p.as_str().to_string()).collect();
+        let perm_strings: Vec<String> =
+            permissions.iter().map(|p| p.as_str().to_string()).collect();
 
         let role = sqlx::query_as::<_, Role>(
             r#"
@@ -571,12 +578,10 @@ impl RbacAuthorizer {
 
     /// Get role by name
     pub async fn get_role_by_name(&self, name: &str) -> RbacResult<Option<Role>> {
-        let role = sqlx::query_as::<_, Role>(
-            r#"SELECT * FROM penguin_roles WHERE name = $1"#,
-        )
-        .bind(name)
-        .fetch_optional(&self.pool)
-        .await?;
+        let role = sqlx::query_as::<_, Role>(r#"SELECT * FROM penguin_roles WHERE name = $1"#)
+            .bind(name)
+            .fetch_optional(&self.pool)
+            .await?;
 
         Ok(role)
     }
@@ -594,12 +599,10 @@ impl RbacAuthorizer {
         }
 
         // Fetch from database
-        let role = sqlx::query_as::<_, Role>(
-            r#"SELECT * FROM penguin_roles WHERE id = $1"#,
-        )
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?;
+        let role = sqlx::query_as::<_, Role>(r#"SELECT * FROM penguin_roles WHERE id = $1"#)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
 
         // Update cache
         if let Some(ref r) = role {
@@ -618,11 +621,9 @@ impl RbacAuthorizer {
 
     /// List all roles
     pub async fn list_roles(&self) -> RbacResult<Vec<Role>> {
-        let roles = sqlx::query_as::<_, Role>(
-            r#"SELECT * FROM penguin_roles ORDER BY name"#,
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let roles = sqlx::query_as::<_, Role>(r#"SELECT * FROM penguin_roles ORDER BY name"#)
+            .fetch_all(&self.pool)
+            .await?;
 
         Ok(roles)
     }
@@ -633,7 +634,8 @@ impl RbacAuthorizer {
         role_id: Uuid,
         permissions: Vec<Permission>,
     ) -> RbacResult<Role> {
-        let perm_strings: Vec<String> = permissions.iter().map(|p| p.as_str().to_string()).collect();
+        let perm_strings: Vec<String> =
+            permissions.iter().map(|p| p.as_str().to_string()).collect();
 
         let role = sqlx::query_as::<_, Role>(
             r#"
@@ -658,12 +660,10 @@ impl RbacAuthorizer {
 
     /// Delete role
     pub async fn delete_role(&self, role_id: Uuid) -> RbacResult<()> {
-        let result = sqlx::query(
-            r#"DELETE FROM penguin_roles WHERE id = $1"#,
-        )
-        .bind(role_id)
-        .execute(&self.pool)
-        .await?;
+        let result = sqlx::query(r#"DELETE FROM penguin_roles WHERE id = $1"#)
+            .bind(role_id)
+            .execute(&self.pool)
+            .await?;
 
         if result.rows_affected() == 0 {
             return Err(RbacError::RoleNotFound(role_id.to_string()));
@@ -793,7 +793,7 @@ impl RbacAuthorizer {
 
         Ok(assignments)
     }
-    
+
     /// List all users with their role assignments
     pub async fn list_users_with_roles(&self) -> RbacResult<Vec<(String, Vec<RoleAssignment>)>> {
         // Get all unique users
@@ -806,13 +806,13 @@ impl RbacAuthorizer {
         )
         .fetch_all(&self.pool)
         .await?;
-        
+
         let mut result = Vec::new();
         for (user_id,) in users {
             let assignments = self.get_user_assignments(&user_id).await?;
             result.push((user_id, assignments));
         }
-        
+
         Ok(result)
     }
 
@@ -821,7 +821,10 @@ impl RbacAuthorizer {
     // ========================================================================
 
     /// Get user's effective permissions (with caching)
-    pub async fn get_effective_permissions(&self, user_id: &str) -> RbacResult<EffectivePermissions> {
+    pub async fn get_effective_permissions(
+        &self,
+        user_id: &str,
+    ) -> RbacResult<EffectivePermissions> {
         // Check cache
         {
             let cache = self.user_cache.read().await;
@@ -851,10 +854,7 @@ impl RbacAuthorizer {
                 .collect();
 
             if let Some(scope) = assignment.scope {
-                scoped_permissions
-                    .entry(scope)
-                    .or_default()
-                    .extend(perms);
+                scoped_permissions.entry(scope).or_default().extend(perms);
             } else {
                 global_permissions.extend(perms);
             }
@@ -888,7 +888,10 @@ impl RbacAuthorizer {
         let effective = self.get_effective_permissions(user_id).await?;
 
         // System admin has all permissions
-        if effective.global_permissions.contains(&Permission::SystemAdmin) {
+        if effective
+            .global_permissions
+            .contains(&Permission::SystemAdmin)
+        {
             return Ok(true);
         }
 
@@ -916,7 +919,10 @@ impl RbacAuthorizer {
         permission: Permission,
         resource_scope: Option<&str>,
     ) -> RbacResult<()> {
-        if !self.check_permission(user_id, permission, resource_scope).await? {
+        if !self
+            .check_permission(user_id, permission, resource_scope)
+            .await?
+        {
             return Err(RbacError::PermissionDenied {
                 action: permission.as_str().to_string(),
                 resource: resource_scope.unwrap_or("*").to_string(),
@@ -933,7 +939,10 @@ impl RbacAuthorizer {
         resource_scope: Option<&str>,
     ) -> RbacResult<bool> {
         for perm in permissions {
-            if self.check_permission(user_id, *perm, resource_scope).await? {
+            if self
+                .check_permission(user_id, *perm, resource_scope)
+                .await?
+            {
                 return Ok(true);
             }
         }
@@ -948,7 +957,10 @@ impl RbacAuthorizer {
         resource_scope: Option<&str>,
     ) -> RbacResult<bool> {
         for perm in permissions {
-            if !self.check_permission(user_id, *perm, resource_scope).await? {
+            if !self
+                .check_permission(user_id, *perm, resource_scope)
+                .await?
+            {
                 return Ok(false);
             }
         }

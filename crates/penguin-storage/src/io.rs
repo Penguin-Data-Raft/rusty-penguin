@@ -1,12 +1,13 @@
 //! File I/O abstraction layer
 
+use std::{path::Path, sync::Arc};
+
 use object_store::{
     aws::AmazonS3Builder, azure::MicrosoftAzureBuilder, gcp::GoogleCloudStorageBuilder,
     local::LocalFileSystem, ObjectStore,
 };
 use penguin_core::{PenguinError, Result};
 use serde::{Deserialize, Serialize};
-use std::{path::Path, sync::Arc};
 use url::Url;
 
 /// Configuration for file I/O
@@ -40,19 +41,19 @@ pub enum FileIOConfig {
 fn read_aws_credentials(profile: &str) -> Option<(String, String)> {
     let credentials_path = dirs::home_dir()?.join(".aws").join("credentials");
     let content = std::fs::read_to_string(&credentials_path).ok()?;
-    
+
     let mut in_profile = false;
     let mut access_key = None;
     let mut secret_key = None;
-    
+
     for line in content.lines() {
         let line = line.trim();
         if line.starts_with('[') && line.ends_with(']') {
-            let section = &line[1..line.len()-1];
+            let section = &line[1..line.len() - 1];
             in_profile = section == profile;
             continue;
         }
-        
+
         if in_profile {
             if let Some((key, value)) = line.split_once('=') {
                 let key = key.trim();
@@ -65,7 +66,7 @@ fn read_aws_credentials(profile: &str) -> Option<(String, String)> {
             }
         }
     }
-    
+
     access_key.zip(secret_key)
 }
 
@@ -86,11 +87,11 @@ impl FileIO {
     /// Create a new FileIO instance from configuration
     pub fn from_config(config: FileIOConfig) -> Result<Self> {
         let store: Arc<dyn ObjectStore> = match config {
-            FileIOConfig::Local { root } => {
-                Arc::new(LocalFileSystem::new_with_prefix(Path::new(&root)).map_err(|e| {
+            FileIOConfig::Local { root } => Arc::new(
+                LocalFileSystem::new_with_prefix(Path::new(&root)).map_err(|e| {
                     PenguinError::Storage(format!("Failed to create local filesystem: {}", e))
-                })?)
-            }
+                })?,
+            ),
             FileIOConfig::S3 {
                 region,
                 bucket,
@@ -101,13 +102,16 @@ impl FileIO {
                 let mut builder = AmazonS3Builder::new()
                     .with_region(&region)
                     .with_bucket_name(&bucket);
-                
+
                 // Priority: 1. Explicit config, 2. Environment vars, 3. ~/.aws/credentials
                 let (key, secret) = match (access_key_id, secret_access_key) {
                     (Some(key), Some(secret)) => (Some(key), Some(secret)),
                     _ => {
                         // Try environment variables
-                        match (std::env::var("AWS_ACCESS_KEY_ID"), std::env::var("AWS_SECRET_ACCESS_KEY")) {
+                        match (
+                            std::env::var("AWS_ACCESS_KEY_ID"),
+                            std::env::var("AWS_SECRET_ACCESS_KEY"),
+                        ) {
                             (Ok(key), Ok(secret)) => (Some(key), Some(secret)),
                             _ => {
                                 // Fall back to ~/.aws/credentials
@@ -121,19 +125,21 @@ impl FileIO {
                         }
                     }
                 };
-                
+
                 if let (Some(key), Some(secret)) = (key, secret) {
-                    builder = builder.with_access_key_id(&key).with_secret_access_key(&secret);
+                    builder = builder
+                        .with_access_key_id(&key)
+                        .with_secret_access_key(&secret);
                 } else if let Ok(uri) = std::env::var("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") {
-                    // ECS/Fargate: use container credential provider 
+                    // ECS/Fargate: use container credential provider
                     // This MUST be set before building to avoid IMDS fallback
                     builder = builder.with_config(
                         object_store::aws::AmazonS3ConfigKey::ContainerCredentialsRelativeUri,
-                        uri
+                        uri,
                     );
                 }
                 // Otherwise: let object_store try IMDS (EC2) or other providers
-                
+
                 Arc::new(builder.build().map_err(|e| {
                     PenguinError::Storage(format!("Failed to create S3 store: {}", e))
                 })?)
@@ -143,14 +149,15 @@ impl FileIO {
                 service_account_key,
             } => {
                 let mut builder = GoogleCloudStorageBuilder::new().with_bucket_name(&bucket);
-                
+
                 if let Some(key) = service_account_key {
                     builder = builder.with_service_account_key(&key);
                 }
                 // If no explicit credentials, object_store uses Application Default Credentials
-                // This works with: GKE Workload Identity, Compute Engine default service account,
-                // GOOGLE_APPLICATION_CREDENTIALS env var, or gcloud auth
-                
+                // This works with: GKE Workload Identity, Compute Engine default service
+                // account, GOOGLE_APPLICATION_CREDENTIALS env var, or gcloud
+                // auth
+
                 Arc::new(builder.build().map_err(|e| {
                     PenguinError::Storage(format!("Failed to create GCS store: {}", e))
                 })?)
@@ -163,17 +170,19 @@ impl FileIO {
                 let mut builder = MicrosoftAzureBuilder::new()
                     .with_account(&account)
                     .with_container_name(&container);
-                
+
                 if let Some(key) = access_key {
                     builder = builder.with_access_key(&key);
                 }
                 // If no explicit credentials, object_store uses Azure Default Credential chain:
                 // - Azure Managed Identity (VM, AKS, App Service, Azure Functions)
                 // - Azure CLI credentials
-                // - Environment variables (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_CLIENT_SECRET)
-                // Note: Key Vault is NOT directly supported - use Managed Identity to access Key Vault,
-                // then fetch secrets at application startup if needed
-                
+                // - Environment variables (AZURE_CLIENT_ID, AZURE_TENANT_ID,
+                //   AZURE_CLIENT_SECRET)
+                // Note: Key Vault is NOT directly supported - use Managed Identity to access
+                // Key Vault, then fetch secrets at application startup if
+                // needed
+
                 Arc::new(builder.build().map_err(|e| {
                     PenguinError::Storage(format!("Failed to create Azure store: {}", e))
                 })?)
@@ -185,8 +194,8 @@ impl FileIO {
 
     /// Create a FileIO from a URL
     pub fn from_url(url: &str) -> Result<Self> {
-        let parsed = Url::parse(url)
-            .map_err(|e| PenguinError::Storage(format!("Invalid URL: {}", e)))?;
+        let parsed =
+            Url::parse(url).map_err(|e| PenguinError::Storage(format!("Invalid URL: {}", e)))?;
 
         match parsed.scheme() {
             "file" => {
@@ -227,27 +236,23 @@ impl FileIO {
     /// Get the size of a file in bytes
     pub async fn file_size(&self, path: &str) -> Result<usize> {
         let location = object_store::path::Path::from(path);
-        let meta = self
-            .store
-            .head(&location)
-            .await
-            .map_err(|e| PenguinError::Storage(format!("Failed to get file size for {}: {}", path, e)))?;
+        let meta = self.store.head(&location).await.map_err(|e| {
+            PenguinError::Storage(format!("Failed to get file size for {}: {}", path, e))
+        })?;
         Ok(meta.size)
     }
 
     /// Read a file as bytes
     pub async fn read(&self, path: &str) -> Result<bytes::Bytes> {
         let location = object_store::path::Path::from(path);
-        let result = self
-            .store
-            .get(&location)
-            .await
-            .map_err(|e| PenguinError::Storage(format!("Failed to read file {}: {}", path, e)))?;
-        
-        result
-            .bytes()
-            .await
-            .map_err(|e| PenguinError::Storage(format!("Failed to read bytes from {}: {}", path, e)))
+        let result =
+            self.store.get(&location).await.map_err(|e| {
+                PenguinError::Storage(format!("Failed to read file {}: {}", path, e))
+            })?;
+
+        result.bytes().await.map_err(|e| {
+            PenguinError::Storage(format!("Failed to read bytes from {}: {}", path, e))
+        })
     }
 
     /// Write bytes to a file
@@ -287,18 +292,18 @@ impl FileIO {
     pub async fn list(&self, prefix: &str) -> Result<Vec<String>> {
         let location = object_store::path::Path::from(prefix);
         let list_result = self.store.list(Some(&location));
-        
+
         let mut paths = Vec::new();
         use futures::StreamExt;
         let mut stream = list_result;
-        
+
         while let Some(result) = stream.next().await {
             let meta = result.map_err(|e| {
                 PenguinError::Storage(format!("Failed to list files in {}: {}", prefix, e))
             })?;
             paths.push(meta.location.to_string());
         }
-        
+
         Ok(paths)
     }
 
@@ -399,11 +404,7 @@ impl FileIO {
 
     /// Copy data files for cherry-pick operations
     /// Creates a new reference without duplicating actual data
-    pub async fn copy_metadata_file(
-        &self,
-        source_path: &str,
-        dest_path: &str,
-    ) -> Result<()> {
+    pub async fn copy_metadata_file(&self, source_path: &str, dest_path: &str) -> Result<()> {
         let data = self.read(source_path).await?;
         self.write(dest_path, data).await
     }
@@ -415,7 +416,7 @@ impl FileIO {
         keep_versions: usize,
     ) -> Result<Vec<String>> {
         let mut metadata_files = self.list_metadata_files(table_location).await?;
-        
+
         // Sort by version number (extract from filename)
         metadata_files.sort_by(|a, b| {
             let a_version = extract_version(a).unwrap_or(0);

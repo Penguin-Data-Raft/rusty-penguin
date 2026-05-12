@@ -25,13 +25,14 @@
 //!                                           └─────────────┘
 //! ```
 
+use std::collections::HashMap;
+
 use penguin_core::{
     schema::Schema,
     table::{PartitionSpec, SnapshotRef, TableMetadata},
     types::{Namespace, Properties, TableIdentifier},
     Result,
 };
-use std::collections::HashMap;
 
 // ============================================================================
 // Namespace Operations
@@ -155,9 +156,9 @@ pub trait TableCatalog: Send + Sync {
 // ============================================================================
 
 /// The source for creating a branch or tag.
-/// 
-/// Allows specifying either a specific snapshot ID or a reference name (branch/tag)
-/// to base the new branch/tag on.
+///
+/// Allows specifying either a specific snapshot ID or a reference name
+/// (branch/tag) to base the new branch/tag on.
 #[derive(Debug, Clone)]
 pub enum RefSource {
     /// Create from a specific snapshot ID
@@ -209,10 +210,10 @@ pub trait RefCatalog: Send + Sync {
     /// ```ignore
     /// // Branch from main
     /// catalog.create_branch(&table_id, "dev", RefSource::main(), None, None).await?;
-    /// 
+    ///
     /// // Branch from a specific snapshot
     /// catalog.create_branch(&table_id, "feature", RefSource::snapshot(12345), None, None).await?;
-    /// 
+    ///
     /// // Branch from another branch
     /// catalog.create_branch(&table_id, "hotfix", RefSource::from_ref("release-v1"), None, None).await?;
     /// ```
@@ -227,7 +228,8 @@ pub trait RefCatalog: Send + Sync {
 
     /// Create a tag for a snapshot or ref.
     ///
-    /// Tags are immutable - once created, they always point to the same snapshot.
+    /// Tags are immutable - once created, they always point to the same
+    /// snapshot.
     async fn create_tag(
         &self,
         identifier: &TableIdentifier,
@@ -236,17 +238,10 @@ pub trait RefCatalog: Send + Sync {
     ) -> Result<()>;
 
     /// List all refs (branches and tags) for a table.
-    async fn list_refs(
-        &self,
-        identifier: &TableIdentifier,
-    ) -> Result<Vec<(String, SnapshotRef)>>;
+    async fn list_refs(&self, identifier: &TableIdentifier) -> Result<Vec<(String, SnapshotRef)>>;
 
     /// Get a specific ref by name.
-    async fn get_ref(
-        &self,
-        identifier: &TableIdentifier,
-        ref_name: &str,
-    ) -> Result<SnapshotRef>;
+    async fn get_ref(&self, identifier: &TableIdentifier, ref_name: &str) -> Result<SnapshotRef>;
 
     /// Delete a ref.
     ///
@@ -346,7 +341,8 @@ pub trait MergeCatalog: Send + Sync {
 /// Implementations should implement this trait to provide full functionality.
 pub trait IcebergCatalog: NamespaceCatalog + TableCatalog + RefCatalog + MergeCatalog {}
 
-// Blanket implementation: any type implementing all sub-traits is an IcebergCatalog
+// Blanket implementation: any type implementing all sub-traits is an
+// IcebergCatalog
 impl<T> IcebergCatalog for T where T: NamespaceCatalog + TableCatalog + RefCatalog + MergeCatalog {}
 
 // ============================================================================

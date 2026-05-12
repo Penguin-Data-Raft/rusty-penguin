@@ -4,12 +4,13 @@
 
 use std::sync::Arc;
 
-use super::auth_provider::{
-    ApiKeyEntry, AuthError, AuthenticatedIdentity, AuthorizationConfig,
-    AuthorizedUser, CloudAuthProvider, Credentials, JwtProviderConfig,
-    RoleTemplate, UserMapping,
+use super::{
+    auth_provider::{
+        ApiKeyEntry, AuthError, AuthenticatedIdentity, AuthorizationConfig, AuthorizedUser,
+        CloudAuthProvider, Credentials, JwtProviderConfig, RoleTemplate, UserMapping,
+    },
+    providers,
 };
-use super::providers;
 
 /// Built authentication service
 pub struct AuthService {
@@ -65,7 +66,7 @@ impl AuthService {
     /// Get anonymous user for disabled auth
     pub fn anonymous_user(&self) -> AuthorizedUser {
         use super::auth_provider::{Permission, ProviderMetadata, ProviderType};
-        
+
         AuthorizedUser {
             identity: AuthenticatedIdentity {
                 id: "anonymous".to_string(),
@@ -110,7 +111,8 @@ impl AuthBuilder {
     /// Add API key authentication
     pub fn with_api_keys(mut self, keys: Vec<ApiKeyEntry>) -> Self {
         if !keys.is_empty() {
-            self.providers.push(Arc::new(providers::api_key::ApiKeyProvider::new(keys)));
+            self.providers
+                .push(Arc::new(providers::api_key::ApiKeyProvider::new(keys)));
         }
         self
     }
@@ -123,9 +125,10 @@ impl AuthBuilder {
         };
         // Check if we already have an API key provider
         // For simplicity, just add a new one (could merge in production)
-        self.providers.push(
-            Arc::new(providers::api_key::ApiKeyProvider::new(vec![entry]))
-        );
+        self.providers
+            .push(Arc::new(providers::api_key::ApiKeyProvider::new(vec![
+                entry,
+            ])));
         self
     }
 
@@ -261,8 +264,7 @@ impl Default for AuthBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use super::super::auth_provider::Permission;
+    use super::{super::auth_provider::Permission, *};
 
     #[tokio::test]
     async fn test_auth_builder() {
@@ -279,7 +281,7 @@ mod tests {
         let result = auth
             .authenticate_and_authorize("apikey", Credentials::ApiKey("secret-key".to_string()))
             .await;
-        
+
         assert!(result.is_ok());
         let user = result.unwrap();
         assert!(user.has_permission(&Permission::Admin));

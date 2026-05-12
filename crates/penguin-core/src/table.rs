@@ -1,9 +1,11 @@
 //! Table metadata and operations
 
-use crate::{schema::Schema, types::Properties};
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::{schema::Schema, types::Properties};
 
 /// Iceberg table metadata
 #[derive(Debug, Clone, Serialize, Deserialize)]

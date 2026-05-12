@@ -1,7 +1,8 @@
 //! Penguin Server Library
 //!
 //! This crate provides the HTTP server for the Penguin Iceberg catalog.
-//! It includes REST API endpoints for catalog operations and SQL query execution.
+//! It includes REST API endpoints for catalog operations and SQL query
+//! execution.
 //!
 //! # Factory Pattern
 //!
@@ -47,9 +48,8 @@ pub mod middleware;
 pub mod server;
 
 pub use config::{Config, ServerConfig};
-pub use db::{ensure_database, run_migrations, check_migrations};
+pub use db::{check_migrations, ensure_database, run_migrations};
 pub use factory::{ServerFactory, ServerFactoryBuilder};
-pub use server::PenguinServer;
-
 // Re-export middleware types
 pub use middleware::{AuthBuilder, AuthService, Permission, RoleTemplate};
+pub use server::PenguinServer;

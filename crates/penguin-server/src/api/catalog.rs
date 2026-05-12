@@ -1,19 +1,22 @@
 //! Catalog API endpoints
 
-use crate::middleware::{AuthorizedUser, Permission};
-use crate::server::AppState;
+use std::{collections::HashMap, sync::Arc};
+
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    Extension,
-    Json,
+    Extension, Json,
 };
 use penguin_catalog::RefSource;
 use penguin_core::types::Namespace;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
+
+use crate::{
+    middleware::{AuthorizedUser, Permission},
+    server::AppState,
+};
 
 /// Check if user has required permission, return error response if not
 fn require_permission(
@@ -79,7 +82,8 @@ pub struct CreateBranchRequest {
     /// Explicit snapshot ID to branch from (optional)
     #[serde(rename = "snapshot-id")]
     pub snapshot_id: Option<i64>,
-    /// Branch to create from (optional, defaults to "main" if snapshot_id not provided)
+    /// Branch to create from (optional, defaults to "main" if snapshot_id not
+    /// provided)
     #[serde(rename = "from-branch")]
     pub from_branch: Option<String>,
     #[serde(rename = "min-snapshots-to-keep")]
@@ -93,7 +97,8 @@ pub struct CreateTagRequest {
     /// Explicit snapshot ID to tag (optional)
     #[serde(rename = "snapshot-id")]
     pub snapshot_id: Option<i64>,
-    /// Reference (branch or tag) to create tag from (optional, defaults to "main" if snapshot_id not provided)
+    /// Reference (branch or tag) to create tag from (optional, defaults to
+    /// "main" if snapshot_id not provided)
     #[serde(rename = "from-ref")]
     pub from_ref: Option<String>,
 }
@@ -219,14 +224,12 @@ pub async fn load_table(
         .await
         .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
 
-    Ok(Json(
-        serde_json::to_value(metadata).map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Serialization error: {}", e),
-            )
-        })?,
-    ))
+    Ok(Json(serde_json::to_value(metadata).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Serialization error: {}", e),
+        )
+    })?))
 }
 
 pub async fn create_table(
@@ -238,7 +241,7 @@ pub async fn create_table(
     // Creating tables requires CreateTable permission
     require_permission(&user, Permission::CreateTable)?;
     require_namespace_access(&user, &namespace)?;
-    
+
     let ns = Namespace::from_str(&namespace);
     let table_id = penguin_core::types::TableIdentifier::new(ns, request.name);
 
@@ -256,7 +259,12 @@ pub async fn create_table(
             request.properties,
         )
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     Ok((
         StatusCode::CREATED,
@@ -278,7 +286,7 @@ pub async fn register_table(
     // Registering tables requires CreateTable permission
     require_permission(&user, Permission::CreateTable)?;
     require_namespace_access(&user, &namespace)?;
-    
+
     let ns = Namespace::from_str(&namespace);
     let table_id = penguin_core::types::TableIdentifier::new(ns.clone(), request.name.clone());
 
@@ -309,27 +317,39 @@ pub async fn register_table(
             )
         })?;
 
-    // Parse the raw Iceberg metadata JSON 
+    // Parse the raw Iceberg metadata JSON
     // We keep it as Value to support all Iceberg metadata versions
-    let raw_metadata: Value =
-        serde_json::from_slice(&metadata_bytes).map_err(|e| {
+    let raw_metadata: Value = serde_json::from_slice(&metadata_bytes).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": format!("Failed to parse metadata JSON: {}", e)})),
+        )
+    })?;
+
+    // Extract key fields from the raw metadata
+    let location = raw_metadata
+        .get("location")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| {
             (
                 StatusCode::BAD_REQUEST,
-                Json(json!({"error": format!("Failed to parse metadata JSON: {}", e)})),
+                Json(json!({"error": "Missing 'location' in metadata"})),
+            )
+        })?
+        .to_string();
+
+    let table_uuid = raw_metadata
+        .get("table-uuid")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "Missing 'table-uuid' in metadata"})),
             )
         })?;
 
-    // Extract key fields from the raw metadata
-    let location = raw_metadata.get("location")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, Json(json!({"error": "Missing 'location' in metadata"}))))?  
-        .to_string();
-    
-    let table_uuid = raw_metadata.get("table-uuid")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, Json(json!({"error": "Missing 'table-uuid' in metadata"}))))?;
-    
-    let format_version = raw_metadata.get("format-version")
+    let format_version = raw_metadata
+        .get("format-version")
         .and_then(|v| v.as_i64())
         .unwrap_or(2) as i32;
 
@@ -338,24 +358,50 @@ pub async fn register_table(
     let metadata = penguin_core::table::TableMetadata {
         format_version,
         table_uuid: Uuid::parse_str(table_uuid).map_err(|e| {
-            (StatusCode::BAD_REQUEST, Json(json!({"error": format!("Invalid table-uuid: {}", e)})))
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": format!("Invalid table-uuid: {}", e)})),
+            )
         })?,
         location: location.clone(),
-        last_sequence_number: raw_metadata.get("last-sequence-number").and_then(|v| v.as_i64()).unwrap_or(0),
-        last_updated_ms: raw_metadata.get("last-updated-ms").and_then(|v| v.as_i64()).unwrap_or(0),
-        last_column_id: raw_metadata.get("last-column-id").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+        last_sequence_number: raw_metadata
+            .get("last-sequence-number")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0),
+        last_updated_ms: raw_metadata
+            .get("last-updated-ms")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0),
+        last_column_id: raw_metadata
+            .get("last-column-id")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
         schemas: vec![], // We don't parse the full schema for now
-        current_schema_id: raw_metadata.get("current-schema-id").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+        current_schema_id: raw_metadata
+            .get("current-schema-id")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
         partition_specs: vec![],
-        default_spec_id: raw_metadata.get("default-spec-id").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
-        last_partition_id: raw_metadata.get("last-partition-id").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+        default_spec_id: raw_metadata
+            .get("default-spec-id")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
+        last_partition_id: raw_metadata
+            .get("last-partition-id")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
         properties: std::collections::HashMap::new(),
-        current_snapshot_id: raw_metadata.get("current-snapshot-id").and_then(|v| v.as_i64()),
+        current_snapshot_id: raw_metadata
+            .get("current-snapshot-id")
+            .and_then(|v| v.as_i64()),
         snapshots: vec![],
         snapshot_log: vec![],
         metadata_log: vec![],
         sort_orders: vec![],
-        default_sort_order_id: raw_metadata.get("default-sort-order-id").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+        default_sort_order_id: raw_metadata
+            .get("default-sort-order-id")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
         refs: std::collections::HashMap::new(),
     };
 
@@ -364,7 +410,12 @@ pub async fn register_table(
         .catalog
         .register_table(&table_id, metadata)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     Ok((
         StatusCode::CREATED,
@@ -384,14 +435,19 @@ pub async fn create_namespace(
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     // Creating namespaces requires CreateNamespace permission
     require_permission(&user, Permission::CreateNamespace)?;
-    
+
     let namespace = Namespace(request.namespace);
-    
+
     state
         .catalog
         .create_namespace(&namespace, request.properties)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     Ok((
         StatusCode::CREATED,
@@ -412,7 +468,7 @@ pub async fn create_branch(
     // Check permission: CreateBranch required
     require_permission(&user, Permission::CreateBranch)?;
     require_namespace_access(&user, &namespace)?;
-    
+
     let ns = Namespace::from_str(&namespace);
     let table_id = penguin_core::types::TableIdentifier::new(ns, table.clone());
 
@@ -422,19 +478,32 @@ pub async fn create_branch(
         (RefSource::snapshot(sid), format!("snapshot {}", sid))
     } else {
         let source_branch = request.from_branch.as_deref().unwrap_or("main");
-        (RefSource::from_ref(source_branch), source_branch.to_string())
+        (
+            RefSource::from_ref(source_branch),
+            source_branch.to_string(),
+        )
     };
 
     // Get the snapshot ID for the response (resolve it now)
     let snapshot_id = match &source {
         RefSource::SnapshotId(id) => *id,
         RefSource::Ref(ref_name) => {
-            let refs = state.catalog.list_refs(&table_id).await
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("Failed to list refs: {}", e)}))))?;
-            
-            refs.iter().find(|(name, _)| name == ref_name)
+            let refs = state.catalog.list_refs(&table_id).await.map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"error": format!("Failed to list refs: {}", e)})),
+                )
+            })?;
+
+            refs.iter()
+                .find(|(name, _)| name == ref_name)
                 .map(|(_, r)| r.snapshot_id)
-                .ok_or_else(|| (StatusCode::NOT_FOUND, Json(json!({"error": format!("Branch '{}' not found", ref_name)}))))?
+                .ok_or_else(|| {
+                    (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({"error": format!("Branch '{}' not found", ref_name)})),
+                    )
+                })?
         }
     };
 
@@ -448,10 +517,17 @@ pub async fn create_branch(
             request.max_snapshot_age_ms,
         )
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     // Record branch ownership for access control
-    state.record_branch_owner(&namespace, &table, &branch_name, &user.identity.id).await;
+    state
+        .record_branch_owner(&namespace, &table, &branch_name, &user.identity.id)
+        .await;
 
     Ok((
         StatusCode::CREATED,
@@ -474,7 +550,7 @@ pub async fn create_tag(
     // Creating tags requires CreateBranch permission (tags are similar to branches)
     require_permission(&user, Permission::CreateBranch)?;
     require_namespace_access(&user, &namespace)?;
-    
+
     let ns = Namespace::from_str(&namespace);
     let table_id = penguin_core::types::TableIdentifier::new(ns, table);
 
@@ -491,12 +567,22 @@ pub async fn create_tag(
     let snapshot_id = match &source {
         RefSource::SnapshotId(id) => *id,
         RefSource::Ref(ref_name) => {
-            let refs = state.catalog.list_refs(&table_id).await
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("Failed to list refs: {}", e)}))))?;
-            
-            refs.iter().find(|(name, _)| name == ref_name)
+            let refs = state.catalog.list_refs(&table_id).await.map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"error": format!("Failed to list refs: {}", e)})),
+                )
+            })?;
+
+            refs.iter()
+                .find(|(name, _)| name == ref_name)
                 .map(|(_, r)| r.snapshot_id)
-                .ok_or_else(|| (StatusCode::NOT_FOUND, Json(json!({"error": format!("Reference '{}' not found", ref_name)}))))?
+                .ok_or_else(|| {
+                    (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({"error": format!("Reference '{}' not found", ref_name)})),
+                    )
+                })?
         }
     };
 
@@ -504,7 +590,12 @@ pub async fn create_tag(
         .catalog
         .create_tag(&table_id, &tag_name, source)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     Ok((
         StatusCode::CREATED,
@@ -576,17 +667,19 @@ pub async fn delete_ref(
     Path((namespace, table, ref_name)): Path<(String, String, String)>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     require_namespace_access(&user, &namespace)?;
-    
+
     // Cannot delete main branch without admin
     if ref_name == "main" {
         require_permission(&user, Permission::Admin)?;
     } else {
         // For other refs, require DeleteBranch permission
         require_permission(&user, Permission::DeleteBranch)?;
-        
+
         // Analysts can only delete their own branches
         // Engineers and Admins can delete any branch
-        if !user.has_permission(&Permission::MergeToMain) && !user.has_permission(&Permission::Admin) {
+        if !user.has_permission(&Permission::MergeToMain)
+            && !user.has_permission(&Permission::Admin)
+        {
             // This is an analyst - check branch ownership
             let owner = state.get_branch_owner(&namespace, &table, &ref_name).await;
             match owner {
@@ -611,7 +704,7 @@ pub async fn delete_ref(
                     return Err((
                         StatusCode::FORBIDDEN,
                         Json(json!({
-                            "error": "Permission denied", 
+                            "error": "Permission denied",
                             "message": "Cannot delete untracked branch (created before ownership tracking)",
                             "user": user.identity.id,
                             "branch": ref_name
@@ -621,7 +714,7 @@ pub async fn delete_ref(
             }
         }
     }
-    
+
     let ns = Namespace::from_str(&namespace);
     let table_id = penguin_core::types::TableIdentifier::new(ns, table.clone());
 
@@ -629,10 +722,17 @@ pub async fn delete_ref(
         .catalog
         .delete_ref(&table_id, &ref_name)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     // Remove ownership record
-    state.remove_branch_owner(&namespace, &table, &ref_name).await;
+    state
+        .remove_branch_owner(&namespace, &table, &ref_name)
+        .await;
 
     Ok((
         StatusCode::OK,
@@ -658,7 +758,7 @@ pub async fn fast_forward_branch(
         require_permission(&user, Permission::FastForward)?;
     }
     require_namespace_access(&user, &namespace)?;
-    
+
     let ns = Namespace::from_str(&namespace);
     let table_id = penguin_core::types::TableIdentifier::new(ns, table.clone());
 
@@ -671,20 +771,23 @@ pub async fn fast_forward_branch(
                 .load_table(&table_id)
                 .await
                 .map_err(|e| (StatusCode::NOT_FOUND, Json(json!({"error": e.to_string()}))))?;
-            
-            metadata.refs
+
+            metadata
+                .refs
                 .get(target_branch)
                 .map(|r| r.snapshot_id)
-                .ok_or_else(|| (
-                    StatusCode::NOT_FOUND,
-                    Json(json!({"error": format!("Branch '{}' not found", target_branch)}))
-                ))?
+                .ok_or_else(|| {
+                    (
+                        StatusCode::NOT_FOUND,
+                        Json(json!({"error": format!("Branch '{}' not found", target_branch)})),
+                    )
+                })?
         }
         (None, Some(snapshot_id)) => snapshot_id,
         (None, None) => {
             return Err((
                 StatusCode::BAD_REQUEST,
-                Json(json!({"error": "Either 'to-branch' or 'to-snapshot-id' is required"}))
+                Json(json!({"error": "Either 'to-branch' or 'to-snapshot-id' is required"})),
             ));
         }
     };
@@ -693,7 +796,12 @@ pub async fn fast_forward_branch(
         .catalog
         .fast_forward_branch(&table_id, &branch_name, target_snapshot_id)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     Ok(Json(json!({
         "branch": branch_name,
@@ -716,14 +824,12 @@ pub async fn load_table_at_ref(
         .await
         .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
 
-    Ok(Json(
-        serde_json::to_value(metadata).map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Serialization error: {}", e),
-            )
-        })?,
-    ))
+    Ok(Json(serde_json::to_value(metadata).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Serialization error: {}", e),
+        )
+    })?))
 }
 
 // Advanced branch operations
@@ -737,7 +843,7 @@ pub async fn cherry_pick(
     // Cherry-pick requires CherryPick permission
     require_permission(&user, Permission::CherryPick)?;
     require_namespace_access(&user, &namespace)?;
-    
+
     let ns = Namespace::from_str(&namespace);
     let table_id = penguin_core::types::TableIdentifier::new(ns, table);
 
@@ -745,7 +851,12 @@ pub async fn cherry_pick(
         .catalog
         .cherry_pick(&table_id, request.from_snapshot_id, &request.to_branch)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     Ok(Json(json!({
         "new-snapshot-id": new_snapshot_id,
@@ -762,14 +873,15 @@ pub async fn merge_branch(
     Json(request): Json<MergeBranchRequest>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     // Check permission: MergeToMain required for merging to main
-    // For other target branches, CherryPick might suffice, but we'll require MergeToMain for safety
+    // For other target branches, CherryPick might suffice, but we'll require
+    // MergeToMain for safety
     if request.target_branch == "main" {
         require_permission(&user, Permission::MergeToMain)?;
     } else {
         require_permission(&user, Permission::CherryPick)?;
     }
     require_namespace_access(&user, &namespace)?;
-    
+
     let ns = Namespace::from_str(&namespace);
     let table_id = penguin_core::types::TableIdentifier::new(ns, table);
 
@@ -782,7 +894,12 @@ pub async fn merge_branch(
             request.strategy,
         )
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e.to_string()}))))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+        })?;
 
     Ok(Json(serde_json::to_value(result).map_err(|e| {
         (

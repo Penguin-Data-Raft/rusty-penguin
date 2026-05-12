@@ -5,7 +5,10 @@
 //! - Role management (list, create, update, delete)
 //! - API key management (list, create, revoke, rotate)
 //!
-//! All endpoints require admin privileges (user:manage or role:manage permissions).
+//! All endpoints require admin privileges (user:manage or role:manage
+//! permissions).
+
+use std::sync::Arc;
 
 use axum::{
     extract::{Path, Query, State},
@@ -14,12 +17,15 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::server::AppState;
-use crate::auth::api_keys::{CreateApiKeyRequest as ManagerCreateRequest, KeyEnvironment};
-use crate::auth::rbac::Permission;
+use crate::{
+    auth::{
+        api_keys::{CreateApiKeyRequest as ManagerCreateRequest, KeyEnvironment},
+        rbac::Permission,
+    },
+    server::AppState,
+};
 
 // ============================================================================
 // Request/Response Types
@@ -183,9 +189,7 @@ pub struct PermissionInfo {
 
 /// GET /api/v1/admin/stats
 /// Get admin dashboard statistics
-pub async fn get_admin_stats(
-    State(_state): State<Arc<AppState>>,
-) -> impl IntoResponse {
+pub async fn get_admin_stats(State(_state): State<Arc<AppState>>) -> impl IntoResponse {
     // TODO: Implement with actual database queries once RBAC is integrated
     let stats = AdminStats {
         total_users: 0,
@@ -193,7 +197,7 @@ pub async fn get_admin_stats(
         total_api_keys: 0,
         active_api_keys: 0,
     };
-    
+
     Json(stats)
 }
 
@@ -202,41 +206,149 @@ pub async fn get_admin_stats(
 pub async fn list_permissions() -> impl IntoResponse {
     let permissions = vec![
         // Catalog
-        PermissionInfo { name: "catalog:read".into(), category: "Catalog".into(), description: "Read catalog metadata".into() },
-        PermissionInfo { name: "catalog:write".into(), category: "Catalog".into(), description: "Modify catalog metadata".into() },
-        PermissionInfo { name: "catalog:admin".into(), category: "Catalog".into(), description: "Full catalog administration".into() },
+        PermissionInfo {
+            name: "catalog:read".into(),
+            category: "Catalog".into(),
+            description: "Read catalog metadata".into(),
+        },
+        PermissionInfo {
+            name: "catalog:write".into(),
+            category: "Catalog".into(),
+            description: "Modify catalog metadata".into(),
+        },
+        PermissionInfo {
+            name: "catalog:admin".into(),
+            category: "Catalog".into(),
+            description: "Full catalog administration".into(),
+        },
         // Namespace
-        PermissionInfo { name: "namespace:read".into(), category: "Namespace".into(), description: "List and read namespaces".into() },
-        PermissionInfo { name: "namespace:create".into(), category: "Namespace".into(), description: "Create new namespaces".into() },
-        PermissionInfo { name: "namespace:update".into(), category: "Namespace".into(), description: "Update namespace properties".into() },
-        PermissionInfo { name: "namespace:delete".into(), category: "Namespace".into(), description: "Delete namespaces".into() },
+        PermissionInfo {
+            name: "namespace:read".into(),
+            category: "Namespace".into(),
+            description: "List and read namespaces".into(),
+        },
+        PermissionInfo {
+            name: "namespace:create".into(),
+            category: "Namespace".into(),
+            description: "Create new namespaces".into(),
+        },
+        PermissionInfo {
+            name: "namespace:update".into(),
+            category: "Namespace".into(),
+            description: "Update namespace properties".into(),
+        },
+        PermissionInfo {
+            name: "namespace:delete".into(),
+            category: "Namespace".into(),
+            description: "Delete namespaces".into(),
+        },
         // Table
-        PermissionInfo { name: "table:read".into(), category: "Table".into(), description: "Read table data and metadata".into() },
-        PermissionInfo { name: "table:write".into(), category: "Table".into(), description: "Write data to tables".into() },
-        PermissionInfo { name: "table:create".into(), category: "Table".into(), description: "Create new tables".into() },
-        PermissionInfo { name: "table:drop".into(), category: "Table".into(), description: "Drop/delete tables".into() },
-        PermissionInfo { name: "table:alter".into(), category: "Table".into(), description: "Alter table schema".into() },
+        PermissionInfo {
+            name: "table:read".into(),
+            category: "Table".into(),
+            description: "Read table data and metadata".into(),
+        },
+        PermissionInfo {
+            name: "table:write".into(),
+            category: "Table".into(),
+            description: "Write data to tables".into(),
+        },
+        PermissionInfo {
+            name: "table:create".into(),
+            category: "Table".into(),
+            description: "Create new tables".into(),
+        },
+        PermissionInfo {
+            name: "table:drop".into(),
+            category: "Table".into(),
+            description: "Drop/delete tables".into(),
+        },
+        PermissionInfo {
+            name: "table:alter".into(),
+            category: "Table".into(),
+            description: "Alter table schema".into(),
+        },
         // Branch
-        PermissionInfo { name: "branch:read".into(), category: "Branch".into(), description: "Read branch information".into() },
-        PermissionInfo { name: "branch:create".into(), category: "Branch".into(), description: "Create new branches".into() },
-        PermissionInfo { name: "branch:update".into(), category: "Branch".into(), description: "Update branches (fast-forward)".into() },
-        PermissionInfo { name: "branch:merge".into(), category: "Branch".into(), description: "Merge branches".into() },
-        PermissionInfo { name: "branch:delete".into(), category: "Branch".into(), description: "Delete branches".into() },
+        PermissionInfo {
+            name: "branch:read".into(),
+            category: "Branch".into(),
+            description: "Read branch information".into(),
+        },
+        PermissionInfo {
+            name: "branch:create".into(),
+            category: "Branch".into(),
+            description: "Create new branches".into(),
+        },
+        PermissionInfo {
+            name: "branch:update".into(),
+            category: "Branch".into(),
+            description: "Update branches (fast-forward)".into(),
+        },
+        PermissionInfo {
+            name: "branch:merge".into(),
+            category: "Branch".into(),
+            description: "Merge branches".into(),
+        },
+        PermissionInfo {
+            name: "branch:delete".into(),
+            category: "Branch".into(),
+            description: "Delete branches".into(),
+        },
         // Tag
-        PermissionInfo { name: "tag:read".into(), category: "Tag".into(), description: "Read tags".into() },
-        PermissionInfo { name: "tag:create".into(), category: "Tag".into(), description: "Create tags".into() },
-        PermissionInfo { name: "tag:delete".into(), category: "Tag".into(), description: "Delete tags".into() },
+        PermissionInfo {
+            name: "tag:read".into(),
+            category: "Tag".into(),
+            description: "Read tags".into(),
+        },
+        PermissionInfo {
+            name: "tag:create".into(),
+            category: "Tag".into(),
+            description: "Create tags".into(),
+        },
+        PermissionInfo {
+            name: "tag:delete".into(),
+            category: "Tag".into(),
+            description: "Delete tags".into(),
+        },
         // View
-        PermissionInfo { name: "view:read".into(), category: "View".into(), description: "Read views".into() },
-        PermissionInfo { name: "view:create".into(), category: "View".into(), description: "Create views".into() },
-        PermissionInfo { name: "view:drop".into(), category: "View".into(), description: "Drop views".into() },
+        PermissionInfo {
+            name: "view:read".into(),
+            category: "View".into(),
+            description: "Read views".into(),
+        },
+        PermissionInfo {
+            name: "view:create".into(),
+            category: "View".into(),
+            description: "Create views".into(),
+        },
+        PermissionInfo {
+            name: "view:drop".into(),
+            category: "View".into(),
+            description: "Drop views".into(),
+        },
         // Admin
-        PermissionInfo { name: "user:manage".into(), category: "Admin".into(), description: "Manage users and role assignments".into() },
-        PermissionInfo { name: "role:manage".into(), category: "Admin".into(), description: "Manage roles and permissions".into() },
-        PermissionInfo { name: "audit:read".into(), category: "Admin".into(), description: "Read audit logs".into() },
-        PermissionInfo { name: "system:admin".into(), category: "Admin".into(), description: "Full system administration".into() },
+        PermissionInfo {
+            name: "user:manage".into(),
+            category: "Admin".into(),
+            description: "Manage users and role assignments".into(),
+        },
+        PermissionInfo {
+            name: "role:manage".into(),
+            category: "Admin".into(),
+            description: "Manage roles and permissions".into(),
+        },
+        PermissionInfo {
+            name: "audit:read".into(),
+            category: "Admin".into(),
+            description: "Read audit logs".into(),
+        },
+        PermissionInfo {
+            name: "system:admin".into(),
+            category: "Admin".into(),
+            description: "Full system administration".into(),
+        },
     ];
-    
+
     Json(permissions)
 }
 
@@ -246,35 +358,44 @@ pub async fn list_permissions() -> impl IntoResponse {
 
 /// GET /api/v1/admin/roles
 /// List all roles
-pub async fn list_roles(
-    State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
+pub async fn list_roles(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured",
-            "hint": "Configure auth.database_url or use a SQL state_store"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured",
+                "hint": "Configure auth.database_url or use a SQL state_store"
+            })),
+        )
+            .into_response();
     };
-    
+
     match rbac.list_roles().await {
         Ok(roles) => {
-            let responses: Vec<RoleResponse> = roles.into_iter().map(|r| RoleResponse {
-                id: r.id,
-                name: r.name,
-                description: r.description,
-                permissions: r.permissions,
-                created_at: r.created_at,
-                updated_at: r.updated_at,
-                is_builtin: false, // TODO: Track this in DB
-            }).collect();
+            let responses: Vec<RoleResponse> = roles
+                .into_iter()
+                .map(|r| RoleResponse {
+                    id: r.id,
+                    name: r.name,
+                    description: r.description,
+                    permissions: r.permissions,
+                    created_at: r.created_at,
+                    updated_at: r.updated_at,
+                    is_builtin: false, // TODO: Track this in DB
+                })
+                .collect();
             Json(responses).into_response()
         }
         Err(e) => {
             tracing::error!("Failed to list roles: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to list roles",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to list roles",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -286,17 +407,26 @@ pub async fn create_role(
     Json(request): Json<CreateRoleRequest>,
 ) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     // Parse permissions
-    let permissions: Vec<Permission> = request.permissions.iter()
+    let permissions: Vec<Permission> = request
+        .permissions
+        .iter()
         .filter_map(|p| Permission::from_str(p))
         .collect();
-    
-    match rbac.create_role(&request.name, request.description.as_deref(), permissions).await {
+
+    match rbac
+        .create_role(&request.name, request.description.as_deref(), permissions)
+        .await
+    {
         Ok(role) => {
             let response = RoleResponse {
                 id: role.id,
@@ -311,10 +441,14 @@ pub async fn create_role(
         }
         Err(e) => {
             tracing::error!("Failed to create role: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to create role",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to create role",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -326,11 +460,15 @@ pub async fn get_role(
     Path(role_id): Path<Uuid>,
 ) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     match rbac.get_role(role_id).await {
         Ok(Some(role)) => {
             let response = RoleResponse {
@@ -344,18 +482,24 @@ pub async fn get_role(
             };
             Json(response).into_response()
         }
-        Ok(None) => {
-            (StatusCode::NOT_FOUND, Json(serde_json::json!({
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
                 "error": "Role not found",
                 "role_id": role_id.to_string()
-            }))).into_response()
-        }
+            })),
+        )
+            .into_response(),
         Err(e) => {
             tracing::error!("Failed to get role: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to get role",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to get role",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -368,16 +512,21 @@ pub async fn update_role(
     Json(request): Json<UpdateRoleRequest>,
 ) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     if let Some(perms) = request.permissions {
-        let permissions: Vec<Permission> = perms.iter()
+        let permissions: Vec<Permission> = perms
+            .iter()
             .filter_map(|p| Permission::from_str(p))
             .collect();
-        
+
         match rbac.update_role_permissions(role_id, permissions).await {
             Ok(role) => {
                 let response = RoleResponse {
@@ -393,10 +542,14 @@ pub async fn update_role(
             }
             Err(e) => {
                 tracing::error!("Failed to update role: {}", e);
-                (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                    "error": "Failed to update role",
-                    "details": e.to_string()
-                }))).into_response()
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": "Failed to update role",
+                        "details": e.to_string()
+                    })),
+                )
+                    .into_response()
             }
         }
     } else {
@@ -414,18 +567,22 @@ pub async fn update_role(
                 };
                 Json(response).into_response()
             }
-            Ok(None) => {
-                (StatusCode::NOT_FOUND, Json(serde_json::json!({
+            Ok(None) => (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({
                     "error": "Role not found",
                     "role_id": role_id.to_string()
-                }))).into_response()
-            }
-            Err(e) => {
-                (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                })),
+            )
+                .into_response(),
+            Err(e) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
                     "error": "Failed to get role",
                     "details": e.to_string()
-                }))).into_response()
-            }
+                })),
+            )
+                .into_response(),
         }
     }
 }
@@ -437,19 +594,27 @@ pub async fn delete_role(
     Path(role_id): Path<Uuid>,
 ) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     match rbac.delete_role(role_id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => {
             tracing::error!("Failed to delete role: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to delete role",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to delete role",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -465,35 +630,49 @@ pub async fn list_users(
     Query(_params): Query<ListUsersQuery>,
 ) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     match rbac.list_users_with_roles().await {
         Ok(users) => {
-            let responses: Vec<UserWithRoles> = users.into_iter().map(|(user_id, assignments)| {
-                UserWithRoles {
-                    user_id,
-                    roles: assignments.into_iter().map(|a| UserRoleAssignment {
-                        id: a.id,
-                        role_name: String::new(), // Will be filled by frontend lookup
-                        role_id: a.role_id,
-                        scope: a.scope,
-                        created_at: a.created_at,
-                        created_by: a.created_by,
-                        expires_at: a.expires_at,
-                    }).collect(),
-                }
-            }).collect();
+            let responses: Vec<UserWithRoles> = users
+                .into_iter()
+                .map(|(user_id, assignments)| {
+                    UserWithRoles {
+                        user_id,
+                        roles: assignments
+                            .into_iter()
+                            .map(|a| UserRoleAssignment {
+                                id: a.id,
+                                role_name: String::new(), // Will be filled by frontend lookup
+                                role_id: a.role_id,
+                                scope: a.scope,
+                                created_at: a.created_at,
+                                created_by: a.created_by,
+                                expires_at: a.expires_at,
+                            })
+                            .collect(),
+                    }
+                })
+                .collect();
             Json(responses).into_response()
         }
         Err(e) => {
             tracing::error!("Failed to list users: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to list users",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to list users",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -505,33 +684,44 @@ pub async fn get_user(
     Path(user_id): Path<String>,
 ) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     match rbac.get_user_assignments(&user_id).await {
         Ok(assignments) => {
             let user = UserWithRoles {
                 user_id: user_id.clone(),
-                roles: assignments.into_iter().map(|a| UserRoleAssignment {
-                    id: a.id,
-                    role_name: String::new(), // Will be filled by frontend lookup
-                    role_id: a.role_id,
-                    scope: a.scope,
-                    created_at: a.created_at,
-                    created_by: a.created_by,
-                    expires_at: a.expires_at,
-                }).collect(),
+                roles: assignments
+                    .into_iter()
+                    .map(|a| UserRoleAssignment {
+                        id: a.id,
+                        role_name: String::new(), // Will be filled by frontend lookup
+                        role_id: a.role_id,
+                        scope: a.scope,
+                        created_at: a.created_at,
+                        created_by: a.created_by,
+                        expires_at: a.expires_at,
+                    })
+                    .collect(),
             };
             Json(user).into_response()
         }
         Err(e) => {
             tracing::error!("Failed to get user: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to get user",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to get user",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -543,23 +733,30 @@ pub async fn assign_role_to_user(
     Json(request): Json<AssignRoleRequest>,
 ) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     // Calculate expiration if specified
-    let expires_at = request.expires_in_days.map(|days| {
-        chrono::Utc::now() + chrono::Duration::days(days as i64)
-    });
-    
-    match rbac.assign_role(
-        &request.user_id,
-        &request.role_name,
-        request.scope.as_deref(),
-        Some("admin"), // TODO: Get from authenticated user
-        expires_at,
-    ).await {
+    let expires_at = request
+        .expires_in_days
+        .map(|days| chrono::Utc::now() + chrono::Duration::days(days as i64));
+
+    match rbac
+        .assign_role(
+            &request.user_id,
+            &request.role_name,
+            request.scope.as_deref(),
+            Some("admin"), // TODO: Get from authenticated user
+            expires_at,
+        )
+        .await
+    {
         Ok(assignment) => {
             let response = UserRoleAssignment {
                 id: assignment.id,
@@ -574,10 +771,14 @@ pub async fn assign_role_to_user(
         }
         Err(e) => {
             tracing::error!("Failed to assign role: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to assign role",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to assign role",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -589,23 +790,34 @@ pub async fn revoke_role_from_user(
     Json(request): Json<RevokeRoleRequest>,
 ) -> impl IntoResponse {
     let Some(rbac) = &state.rbac else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "RBAC not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "RBAC not configured"
+            })),
+        )
+            .into_response();
     };
-    
-    match rbac.revoke_role(
-        &request.user_id,
-        &request.role_name,
-        request.scope.as_deref(),
-    ).await {
+
+    match rbac
+        .revoke_role(
+            &request.user_id,
+            &request.role_name,
+            request.scope.as_deref(),
+        )
+        .await
+    {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => {
             tracing::error!("Failed to revoke role: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to revoke role",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to revoke role",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -616,19 +828,21 @@ pub async fn revoke_role_from_user(
 
 /// GET /api/v1/admin/api-keys
 /// List all API keys (without secrets)
-pub async fn list_api_keys(
-    State(state): State<Arc<AppState>>,
-) -> impl IntoResponse {
+pub async fn list_api_keys(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let Some(manager) = &state.api_key_manager else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "API key management not configured",
-            "hint": "Configure auth.database_url or use a SQL state_store"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "API key management not configured",
+                "hint": "Configure auth.database_url or use a SQL state_store"
+            })),
+        )
+            .into_response();
     };
-    
+
     // Get RBAC for role name lookups
     let rbac = state.rbac.as_ref();
-    
+
     match manager.list_all_keys().await {
         Ok(keys) => {
             let mut items: Vec<ApiKeyListItem> = Vec::new();
@@ -645,7 +859,7 @@ pub async fn list_api_keys(
                 } else {
                     Vec::new()
                 };
-                
+
                 items.push(ApiKeyListItem {
                     id: k.id,
                     name: k.name,
@@ -666,10 +880,14 @@ pub async fn list_api_keys(
         }
         Err(e) => {
             tracing::error!("Failed to list API keys: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to list API keys",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to list API keys",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -681,12 +899,16 @@ pub async fn create_api_key(
     Json(request): Json<CreateApiKeyRequest>,
 ) -> impl IntoResponse {
     let Some(manager) = &state.api_key_manager else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "API key management not configured",
-            "hint": "Configure auth.database_url or use a SQL state_store"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "API key management not configured",
+                "hint": "Configure auth.database_url or use a SQL state_store"
+            })),
+        )
+            .into_response();
     };
-    
+
     let manager_request = ManagerCreateRequest {
         name: request.name.clone(),
         description: request.description.clone(),
@@ -697,7 +919,7 @@ pub async fn create_api_key(
         expires_in_days: request.expires_in_days,
         environment: KeyEnvironment::Live,
     };
-    
+
     match manager.create_key(manager_request).await {
         Ok(result) => {
             let response = CreateApiKeyResponse {
@@ -711,10 +933,14 @@ pub async fn create_api_key(
         }
         Err(e) => {
             tracing::error!("Failed to create API key: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to create API key",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to create API key",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -726,13 +952,17 @@ pub async fn get_api_key(
     Path(key_id): Path<Uuid>,
 ) -> impl IntoResponse {
     let Some(manager) = &state.api_key_manager else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "API key management not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "API key management not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     let rbac = state.rbac.as_ref();
-    
+
     match manager.get_key(key_id).await {
         Ok(Some(key)) => {
             // Look up role names
@@ -747,7 +977,7 @@ pub async fn get_api_key(
             } else {
                 Vec::new()
             };
-            
+
             let item = ApiKeyListItem {
                 id: key.id,
                 name: key.name,
@@ -765,18 +995,24 @@ pub async fn get_api_key(
             };
             Json(item).into_response()
         }
-        Ok(None) => {
-            (StatusCode::NOT_FOUND, Json(serde_json::json!({
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
                 "error": "API key not found",
                 "key_id": key_id.to_string()
-            }))).into_response()
-        }
+            })),
+        )
+            .into_response(),
         Err(e) => {
             tracing::error!("Failed to get API key: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to get API key",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to get API key",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
@@ -788,11 +1024,15 @@ pub async fn revoke_api_key(
     Path(key_id): Path<Uuid>,
 ) -> impl IntoResponse {
     let Some(manager) = &state.api_key_manager else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "API key management not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "API key management not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     // TODO: Get revoked_by from authenticated user
     match manager.revoke_key(key_id, "admin").await {
         Ok(()) => {
@@ -801,50 +1041,65 @@ pub async fn revoke_api_key(
         }
         Err(e) => {
             tracing::error!("Failed to revoke API key: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to revoke API key",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to revoke API key",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }
 
 /// POST /api/v1/admin/api-keys/:key_id/rotate
-/// Rotate an API key (generates new key, optionally keeps old key valid for grace period)
+/// Rotate an API key (generates new key, optionally keeps old key valid for
+/// grace period)
 pub async fn rotate_api_key(
     State(state): State<Arc<AppState>>,
     Path(key_id): Path<Uuid>,
     Json(request): Json<RotateApiKeyRequest>,
 ) -> impl IntoResponse {
     let Some(manager) = &state.api_key_manager else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "error": "API key management not configured"
-        }))).into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "API key management not configured"
+            })),
+        )
+            .into_response();
     };
-    
+
     // If grace_period_hours is None or 0, revoke old key immediately
     let revoke_old = request.grace_period_hours.map_or(true, |h| h == 0);
-    
+
     match manager.rotate_key(key_id, revoke_old, "admin").await {
         Ok(result) => {
             let response = RotateApiKeyResponse {
                 id: result.id,
                 key: result.key,
                 key_prefix: result.key_prefix,
-                old_key_expires_at: if revoke_old { 
-                    Some(chrono::Utc::now()) 
-                } else { 
-                    request.grace_period_hours.map(|h| chrono::Utc::now() + chrono::Duration::hours(h as i64))
+                old_key_expires_at: if revoke_old {
+                    Some(chrono::Utc::now())
+                } else {
+                    request
+                        .grace_period_hours
+                        .map(|h| chrono::Utc::now() + chrono::Duration::hours(h as i64))
                 },
             };
             Json(response).into_response()
         }
         Err(e) => {
             tracing::error!("Failed to rotate API key: {}", e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-                "error": "Failed to rotate API key",
-                "details": e.to_string()
-            }))).into_response()
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": "Failed to rotate API key",
+                    "details": e.to_string()
+                })),
+            )
+                .into_response()
         }
     }
 }

@@ -5,14 +5,13 @@
 //! - Table parameters contain Iceberg metadata location
 //! - Table type is marked as "ICEBERG"
 
-use aws_sdk_glue::types::{
-    Column, Database, DatabaseInput, StorageDescriptor, Table, TableInput,
-};
+use std::collections::HashMap;
+
+use aws_sdk_glue::types::{Column, Database, DatabaseInput, StorageDescriptor, Table, TableInput};
 use penguin_core::{
     schema::{IcebergType, Schema, SchemaField},
     types::{Namespace, Properties, TableIdentifier},
 };
-use std::collections::HashMap;
 
 /// Iceberg table type marker in Glue
 pub const ICEBERG_TABLE_TYPE: &str = "ICEBERG";
@@ -50,7 +49,7 @@ pub fn namespace_to_database_name(namespace: &Namespace) -> String {
 /// Create DatabaseInput for creating/updating a Glue database
 pub fn create_database_input(namespace: &Namespace, properties: &Properties) -> DatabaseInput {
     let name = namespace_to_database_name(namespace);
-    
+
     DatabaseInput::builder()
         .name(name)
         .description(properties.get("comment").cloned().unwrap_or_default())
@@ -95,10 +94,13 @@ pub fn create_table_input(
     warehouse_location: &str,
 ) -> TableInput {
     let columns = schema_to_glue_columns(schema);
-    
+
     let mut params: HashMap<String, String> = properties.clone();
     params.insert(TABLE_TYPE_KEY.to_string(), ICEBERG_TABLE_TYPE.to_string());
-    params.insert(METADATA_LOCATION_KEY.to_string(), metadata_location.to_string());
+    params.insert(
+        METADATA_LOCATION_KEY.to_string(),
+        metadata_location.to_string(),
+    );
 
     let storage_descriptor = StorageDescriptor::builder()
         .set_columns(Some(columns))
@@ -124,11 +126,14 @@ pub fn update_table_input(
     warehouse_location: &str,
 ) -> TableInput {
     let columns = schema_to_glue_columns(schema);
-    
+
     let mut params: HashMap<String, String> = properties.clone();
     params.insert(TABLE_TYPE_KEY.to_string(), ICEBERG_TABLE_TYPE.to_string());
-    params.insert(METADATA_LOCATION_KEY.to_string(), new_metadata_location.to_string());
-    
+    params.insert(
+        METADATA_LOCATION_KEY.to_string(),
+        new_metadata_location.to_string(),
+    );
+
     if let Some(prev) = previous_metadata_location {
         params.insert(PREVIOUS_METADATA_LOCATION_KEY.to_string(), prev.to_string());
     }
@@ -225,7 +230,10 @@ pub fn glue_type_to_iceberg_type(glue_type: &str) -> IcebergType {
                 let scale = parts[1].trim().parse().unwrap_or(0);
                 IcebergType::Decimal { precision, scale }
             } else {
-                IcebergType::Decimal { precision: 38, scale: 0 }
+                IcebergType::Decimal {
+                    precision: 38,
+                    scale: 0,
+                }
             }
         }
         s if s.starts_with("array<") => {
@@ -280,15 +288,24 @@ mod tests {
         assert_eq!(iceberg_type_to_glue_type(&IcebergType::Boolean), "boolean");
         assert_eq!(iceberg_type_to_glue_type(&IcebergType::Long), "bigint");
         assert_eq!(
-            iceberg_type_to_glue_type(&IcebergType::Decimal { precision: 10, scale: 2 }),
+            iceberg_type_to_glue_type(&IcebergType::Decimal {
+                precision: 10,
+                scale: 2
+            }),
             "decimal(10,2)"
         );
     }
 
     #[test]
     fn test_glue_type_to_iceberg() {
-        assert!(matches!(glue_type_to_iceberg_type("boolean"), IcebergType::Boolean));
-        assert!(matches!(glue_type_to_iceberg_type("bigint"), IcebergType::Long));
+        assert!(matches!(
+            glue_type_to_iceberg_type("boolean"),
+            IcebergType::Boolean
+        ));
+        assert!(matches!(
+            glue_type_to_iceberg_type("bigint"),
+            IcebergType::Long
+        ));
     }
 
     #[test]

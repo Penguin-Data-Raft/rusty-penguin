@@ -4,11 +4,13 @@
 //! REST catalog servers. It handles request building, retry logic,
 //! and response parsing.
 
-use super::auth::AuthProvider;
-use super::config::RestCatalogConfig;
-use super::error::{ConnectionError, ResponseError, RestError, RestResult};
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+
+use super::{
+    auth::AuthProvider,
+    config::RestCatalogConfig,
+    error::{ConnectionError, ResponseError, RestError, RestResult},
+};
 
 /// HTTP Client for REST Catalog operations
 ///
@@ -129,7 +131,8 @@ impl RestHttpClient {
 
     /// Perform a DELETE request with retries
     pub async fn delete(&self, path: &str) -> RestResult<()> {
-        self.request_with_retry::<(), Option<()>>("DELETE", path, None).await
+        self.request_with_retry::<(), Option<()>>("DELETE", path, None)
+            .await
     }
 
     /// Perform a request with automatic retry on transient failures
@@ -161,7 +164,10 @@ impl RestHttpClient {
                 );
             }
 
-            match self.execute_request::<T, B>(method, &url, body.as_ref()).await {
+            match self
+                .execute_request::<T, B>(method, &url, body.as_ref())
+                .await
+            {
                 Ok(response) => return Ok(response),
                 Err(err) => {
                     if !Self::is_retryable(&err) {
@@ -279,13 +285,13 @@ impl RestHttpClientBuilder {
 
     /// Build the client
     pub fn build(self) -> RestResult<RestHttpClient> {
-        let config = self.config.ok_or_else(|| {
-            super::error::ConfigError::missing("config")
-        })?;
+        let config = self
+            .config
+            .ok_or_else(|| super::error::ConfigError::missing("config"))?;
 
-        let auth_provider = self.auth_provider.unwrap_or_else(|| {
-            Arc::new(super::auth::NoAuthProvider) as Arc<dyn AuthProvider>
-        });
+        let auth_provider = self
+            .auth_provider
+            .unwrap_or_else(|| Arc::new(super::auth::NoAuthProvider) as Arc<dyn AuthProvider>);
 
         let mut client = RestHttpClient::new(&config, auth_provider)?;
 
@@ -305,9 +311,21 @@ mod tests {
     fn test_build_url() {
         // This is a mock test - actual client creation requires auth provider
         let url_tests = vec![
-            ("http://localhost:8181", "/v1/namespaces", "http://localhost:8181/v1/namespaces"),
-            ("http://localhost:8181/", "v1/namespaces", "http://localhost:8181/v1/namespaces"),
-            ("http://localhost:8181/", "/v1/namespaces", "http://localhost:8181/v1/namespaces"),
+            (
+                "http://localhost:8181",
+                "/v1/namespaces",
+                "http://localhost:8181/v1/namespaces",
+            ),
+            (
+                "http://localhost:8181/",
+                "v1/namespaces",
+                "http://localhost:8181/v1/namespaces",
+            ),
+            (
+                "http://localhost:8181/",
+                "/v1/namespaces",
+                "http://localhost:8181/v1/namespaces",
+            ),
         ];
 
         for (base, path, expected) in url_tests {

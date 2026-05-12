@@ -16,13 +16,15 @@
 //! - As the cache layer in `CachedStateStore`
 //! - Single-instance deployments where restart data loss is acceptable
 
-use super::{NamespaceState, StateStore, StateStoreStats, TableState};
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use dashmap::DashMap;
 use penguin_core::{
     types::{Namespace, TableIdentifier},
     Result,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
+
+use super::{NamespaceState, StateStore, StateStoreStats, TableState};
 
 // ============================================================================
 // Fast Memory State Store
@@ -143,18 +145,25 @@ impl StateStore for FastMemoryStateStore {
 
     async fn get_namespace(&self, namespace: &Namespace) -> Result<Option<NamespaceState>> {
         self.read_count.fetch_add(1, Ordering::Relaxed);
-        Ok(self.namespaces.get(&Self::namespace_key(namespace)).map(|r| r.clone()))
+        Ok(self
+            .namespaces
+            .get(&Self::namespace_key(namespace))
+            .map(|r| r.clone()))
     }
 
     async fn put_namespace(&self, namespace: &Namespace, state: NamespaceState) -> Result<()> {
         self.write_count.fetch_add(1, Ordering::Relaxed);
-        self.namespaces.insert(Self::namespace_key(namespace), state);
+        self.namespaces
+            .insert(Self::namespace_key(namespace), state);
         Ok(())
     }
 
     async fn delete_namespace(&self, namespace: &Namespace) -> Result<bool> {
         self.write_count.fetch_add(1, Ordering::Relaxed);
-        Ok(self.namespaces.remove(&Self::namespace_key(namespace)).is_some())
+        Ok(self
+            .namespaces
+            .remove(&Self::namespace_key(namespace))
+            .is_some())
     }
 
     // ========================================================================
@@ -168,9 +177,7 @@ impl StateStore for FastMemoryStateStore {
         let mut result: Vec<TableIdentifier> = self
             .tables
             .iter()
-            .filter(|entry| {
-                entry.key().starts_with(&ns_prefix) && !entry.value().deleted
-            })
+            .filter(|entry| entry.key().starts_with(&ns_prefix) && !entry.value().deleted)
             .map(|entry| {
                 let key = entry.key();
                 let parts: Vec<&str> = key.rsplitn(2, '.').collect();
@@ -194,7 +201,7 @@ impl StateStore for FastMemoryStateStore {
 
     async fn get_table(&self, identifier: &TableIdentifier) -> Result<Option<TableState>> {
         self.read_count.fetch_add(1, Ordering::Relaxed);
-        
+
         Ok(self
             .tables
             .get(&Self::table_key(identifier))
@@ -210,9 +217,9 @@ impl StateStore for FastMemoryStateStore {
 
     async fn delete_table(&self, identifier: &TableIdentifier) -> Result<bool> {
         self.write_count.fetch_add(1, Ordering::Relaxed);
-        
+
         let key = Self::table_key(identifier);
-        
+
         // Use entry API for atomic check-and-modify
         if let Some(mut entry) = self.tables.get_mut(&key) {
             if !entry.deleted {
@@ -225,7 +232,7 @@ impl StateStore for FastMemoryStateStore {
 
     async fn table_exists(&self, identifier: &TableIdentifier) -> Result<bool> {
         self.read_count.fetch_add(1, Ordering::Relaxed);
-        
+
         Ok(self
             .tables
             .get(&Self::table_key(identifier))
@@ -287,7 +294,7 @@ impl FastMemoryStateStore {
     /// Hard delete a table (for garbage collection after retention period).
     pub fn purge_table(&self, identifier: &TableIdentifier) -> bool {
         let key = Self::table_key(identifier);
-        
+
         // Only remove if it's marked as deleted
         self.tables
             .remove_if(&key, |_, state| state.deleted)
@@ -297,7 +304,7 @@ impl FastMemoryStateStore {
     /// Restore a soft-deleted table.
     pub fn restore_table(&self, identifier: &TableIdentifier) -> bool {
         let key = Self::table_key(identifier);
-        
+
         if let Some(mut entry) = self.tables.get_mut(&key) {
             if entry.deleted {
                 entry.deleted = false;
@@ -319,17 +326,15 @@ impl FastMemoryStateStore {
     pub fn shard_distribution(&self) -> (Vec<usize>, Vec<usize>) {
         // DashMap uses 16 shards by default
         // This is an approximation since DashMap doesn't expose shard info directly
-        (
-            vec![self.namespaces.len()],
-            vec![self.tables.len()],
-        )
+        (vec![self.namespaces.len()], vec![self.tables.len()])
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use penguin_core::types::Properties;
+
+    use super::*;
 
     #[tokio::test]
     async fn test_fast_memory_basic_operations() {
@@ -358,6 +363,7 @@ mod tests {
     #[tokio::test]
     async fn test_fast_memory_concurrent_access() {
         use std::sync::Arc;
+
         use tokio::task::JoinSet;
 
         let store = Arc::new(FastMemoryStateStore::new());
@@ -369,13 +375,13 @@ mod tests {
             tasks.spawn(async move {
                 let ns = Namespace::new(vec![format!("ns_{}", i)]);
                 let state = NamespaceState::new(Properties::new());
-                
+
                 // Write
                 store.put_namespace(&ns, state).await.unwrap();
-                
+
                 // Read
                 let _ = store.get_namespace(&ns).await.unwrap();
-                
+
                 // List
                 let _ = store.list_namespace_keys(None).await.unwrap();
             });
@@ -410,10 +416,10 @@ mod tests {
 
         // Delete (soft)
         store.delete_table(&table_id).await.unwrap();
-        
+
         // Should not be visible
         assert!(!store.table_exists(&table_id).await.unwrap());
-        
+
         // But should be in deleted list
         let deleted: Vec<(TableIdentifier, TableState)> = store.list_deleted_tables();
         assert_eq!(deleted.len(), 1);

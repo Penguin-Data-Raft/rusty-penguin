@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use super::super::auth_provider::{
-    AuthError, AuthenticatedIdentity, CloudAuthProvider, Credentials,
-    ProviderMetadata, ProviderType,
+    AuthError, AuthenticatedIdentity, CloudAuthProvider, Credentials, ProviderMetadata,
+    ProviderType,
 };
 
 /// GCP identity token claims
@@ -54,16 +54,18 @@ impl GcpIamProvider {
             return Err(AuthError::InvalidCredentials);
         }
 
-        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
         let payload = URL_SAFE_NO_PAD
             .decode(parts[1])
             .map_err(|_| AuthError::InvalidCredentials)?;
-        
+
         let claims: GcpTokenClaims = serde_json::from_slice(&payload)
             .map_err(|e| AuthError::ProviderError(format!("Invalid token claims: {}", e)))?;
 
         // Verify issuer
-        if claims.iss != "https://accounts.google.com" && !claims.iss.starts_with("https://accounts.google.com") {
+        if claims.iss != "https://accounts.google.com"
+            && !claims.iss.starts_with("https://accounts.google.com")
+        {
             return Err(AuthError::InvalidCredentials);
         }
 
@@ -79,7 +81,8 @@ impl GcpIamProvider {
     /// Extract project from service account email
     fn extract_project_from_email(email: &str) -> Option<String> {
         // Format: service-account@project-id.iam.gserviceaccount.com
-        email.split('@')
+        email
+            .split('@')
             .nth(1)
             .and_then(|domain| domain.strip_suffix(".iam.gserviceaccount.com"))
             .map(String::from)
@@ -99,7 +102,10 @@ impl CloudAuthProvider for GcpIamProvider {
         )
     }
 
-    async fn authenticate(&self, credentials: &Credentials) -> Result<AuthenticatedIdentity, AuthError> {
+    async fn authenticate(
+        &self,
+        credentials: &Credentials,
+    ) -> Result<AuthenticatedIdentity, AuthError> {
         let token = match credentials {
             Credentials::GcpCredentials { token } => token,
             Credentials::Bearer(t) => t, // GCP tokens often come as Bearer
@@ -110,14 +116,16 @@ impl CloudAuthProvider for GcpIamProvider {
 
         // Use email > sub for identity
         let id = claims.email.clone().unwrap_or_else(|| claims.sub.clone());
-        
+
         // Extract project from service account email if available
-        let project_id = claims.email
+        let project_id = claims
+            .email
             .as_ref()
             .and_then(|e| Self::extract_project_from_email(e))
             .unwrap_or_else(|| self.project_id.clone());
 
-        let is_service_account = claims.email
+        let is_service_account = claims
+            .email
             .as_ref()
             .map(|e| e.contains(".iam.gserviceaccount.com"))
             .unwrap_or(false);
