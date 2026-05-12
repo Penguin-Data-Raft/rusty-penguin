@@ -1,0 +1,15 @@
+# Ignore everything
+*
+
+# Except these files/folders needed for build
+!Cargo.toml
+!Cargo.lock
+!crates/
+!migrations/
+!examples/*.example
+
+# Ignore target directories inside crates
+crates/**/target/
+
+# Ignore test files for smaller build context
+crates/**/tests/

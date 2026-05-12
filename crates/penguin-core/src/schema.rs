@@ -1,0 +1,120 @@
+//! Schema definitions and utilities
+
+use crate::error::Result;
+use arrow_schema::{DataType, Field, Schema as ArrowSchema};
+use serde::{Deserialize, Serialize};
+
+/// Iceberg schema representation
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Schema {
+    pub schema_id: i32,
+    pub fields: Vec<SchemaField>,
+}
+
+/// Represents a field in an Iceberg schema
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SchemaField {
+    pub id: i32,
+    pub name: String,
+    pub required: bool,
+    pub field_type: IcebergType,
+    pub doc: Option<String>,
+}
+
+/// Iceberg data types
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum IcebergType {
+    Boolean,
+    Int,
+    Long,
+    Float,
+    Double,
+    Decimal { precision: u8, scale: u8 },
+    Date,
+    Time,
+    Timestamp,
+    Timestamptz,
+    String,
+    Uuid,
+    Fixed { length: usize },
+    Binary,
+    Struct { fields: Vec<SchemaField> },
+    List { element: Box<IcebergType> },
+    Map { key: Box<IcebergType>, value: Box<IcebergType> },
+}
+
+impl Schema {
+    /// Convert Iceberg schema to Arrow schema
+    pub fn to_arrow_schema(&self) -> Result<ArrowSchema> {
+        let fields: Result<Vec<Field>> = self.fields.iter().map(|f| f.to_arrow_field()).collect();
+        Ok(ArrowSchema::new(fields?))
+    }
+}
+
+impl SchemaField {
+    /// Convert Iceberg field to Arrow field
+    pub fn to_arrow_field(&self) -> Result<Field> {
+        let data_type = self.field_type.to_arrow_type()?;
+        Ok(Field::new(&self.name, data_type, !self.required))
+    }
+}
+
+impl IcebergType {
+    /// Convert Iceberg type to Arrow DataType
+    pub fn to_arrow_type(&self) -> Result<DataType> {
+        match self {
+            IcebergType::Boolean => Ok(DataType::Boolean),
+            IcebergType::Int => Ok(DataType::Int32),
+            IcebergType::Long => Ok(DataType::Int64),
+            IcebergType::Float => Ok(DataType::Float32),
+            IcebergType::Double => Ok(DataType::Float64),
+            IcebergType::Decimal { precision, scale } => {
+                Ok(DataType::Decimal128(*precision, *scale as i8))
+            }
+            IcebergType::Date => Ok(DataType::Date32),
+            IcebergType::Time => Ok(DataType::Time64(arrow_schema::TimeUnit::Microsecond)),
+            IcebergType::Timestamp => {
+                Ok(DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, None))
+            }
+            IcebergType::Timestamptz => Ok(DataType::Timestamp(
+                arrow_schema::TimeUnit::Microsecond,
+                Some("UTC".into()),
+            )),
+            IcebergType::String => Ok(DataType::Utf8),
+            IcebergType::Uuid => Ok(DataType::FixedSizeBinary(16)),
+            IcebergType::Fixed { length } => Ok(DataType::FixedSizeBinary(*length as i32)),
+            IcebergType::Binary => Ok(DataType::Binary),
+            IcebergType::Struct { fields } => {
+                let arrow_fields: Result<Vec<Field>> =
+                    fields.iter().map(|f| f.to_arrow_field()).collect();
+                Ok(DataType::Struct(arrow_fields?.into()))
+            }
+            IcebergType::List { element } => {
+                let element_type = element.to_arrow_type()?;
+                Ok(DataType::List(
+                    Field::new("item", element_type, true).into(),
+                ))
+            }
+            IcebergType::Map { key, value } => {
+                let key_type = key.to_arrow_type()?;
+                let value_type = value.to_arrow_type()?;
+                Ok(DataType::Map(
+                    Field::new(
+                        "entries",
+                        DataType::Struct(
+                            vec![
+                                Field::new("key", key_type, false),
+                                Field::new("value", value_type, true),
+                            ]
+                            .into(),
+                        ),
+                        false,
+                    )
+                    .into(),
+                    false,
+                ))
+            }
+        }
+    }
+}

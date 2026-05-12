@@ -1,0 +1,84 @@
+[package]
+name = "penguin-server"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "penguin_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "penguin"
+path = "src/main.rs"
+
+[dependencies]
+# Internal dependencies
+penguin-core = { workspace = true }
+penguin-catalog = { workspace = true }
+penguin-storage = { workspace = true }
+penguin-query = { workspace = true }
+
+# Workspace dependencies
+tokio = { workspace = true }
+tokio-rustls = { workspace = true }
+axum = { workspace = true }
+axum-extra = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tower_governor = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+clap = { version = "4.5", features = ["derive", "env"] }
+url.workspace = true
+uuid.workspace = true
+chrono = { workspace = true }
+datafusion.workspace = true
+
+# Authentication
+jsonwebtoken = { workspace = true }
+headers = { workspace = true }
+reqwest = { workspace = true }
+
+# OpenAPI / Swagger
+utoipa = { workspace = true }
+utoipa-swagger-ui = { workspace = true }
+
+# Database
+sqlx = { workspace = true }
+
+# TLS
+rustls = { workspace = true }
+rustls-pemfile = { workspace = true }
+
+# Metrics
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
+
+# AWS SDK for IAM authentication
+aws-config = { workspace = true }
+aws-sdk-sts = { workspace = true }
+aws-credential-types = { workspace = true }
+
+# Async and utilities
+async-trait = { workspace = true }
+base64 = { workspace = true }
+getrandom = { workspace = true }
+dashmap = { workspace = true }
+rand = { workspace = true }
+
+# Password/API key hashing
+argon2 = "0.5"
+
+[dev-dependencies]
+tempfile = { workspace = true }

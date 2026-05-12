@@ -1,0 +1,113 @@
+# ============================================================================
+# Penguin Configuration: Azure Blob Storage with Iceberg State Store
+# ============================================================================
+#
+# This configuration is for Azure/Databricks users who want to use Penguin
+# as a catalog layer on top of Iceberg tables stored in Azure Blob Storage.
+#
+# Perfect for:
+# - Databricks users who want branching/time-travel features
+# - Teams using Unity Catalog but want additional catalog capabilities
+# - Companies storing Iceberg tables in Azure Data Lake Storage (ADLS Gen2)
+#
+# The Iceberg state store saves catalog state (branches, tags, refs) as
+# JSON files in Azure Blob, using your existing storage.
+#
+# PERFORMANCE:
+# - Reads: ~100 nanoseconds (in-memory cache)
+# - Writes: Async to Azure (non-blocking)
+# - Startup: Loads all state from Azure into memory
+#
+# LIMITATIONS:
+# - Last-write-wins for concurrent writes (no ACID transactions)
+# - Single-server or read-heavy workloads only
+# - For multi-server deployments, use PostgreSQL instead
+#
+# ============================================================================
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+  
+  # The Azure location for your data warehouse
+  # ADLS Gen2 format: abfss://container@account.dfs.core.windows.net/warehouse/
+  warehouse_path: "abfss://iceberg@yourstorageaccount.dfs.core.windows.net/warehouse/"
+  
+  # Enable auto-discovery to find Iceberg tables in Azure storage
+  auto_discover_tables: true
+
+# ============================================================================
+# Storage Configuration: Azure Blob / ADLS Gen2
+# ============================================================================
+
+storage:
+  type: azure
+  account: "yourstorageaccount"
+  container: "iceberg"
+  
+  # Option 1: Access key authentication
+  # access_key: "${AZURE_STORAGE_KEY}"
+  
+  # Option 2: For Managed Identity (AKS, Azure VMs), leave access_key empty
+  # and ensure the identity has Storage Blob Data Contributor role
+
+# ============================================================================
+# Catalog Configuration: Memory Catalog with Iceberg State Store
+# ============================================================================
+#
+# Since we're using Azure Blob for storage (not a managed catalog like Unity),
+# we use a Memory catalog with auto-discovery to find Iceberg tables.
+# State is persisted to Azure Blob via the Iceberg state store.
+
+catalog:
+  type: memory
+  
+  # Iceberg State Store Configuration
+  # ---------------------------------
+  # This stores branch/tag state in Azure Blob
+  #
+  # Supported Azure location formats:
+  # - az://container/path (simple, requires azure_account in config)
+  # - abfss://container@account.dfs.core.windows.net/path (ADLS Gen2)
+  # - abfs://container@account.dfs.core.windows.net/path (ADLS Gen2, no TLS)
+  #
+  # state_store:
+  #   type: iceberg
+  #   location: "abfss://iceberg@yourstorageaccount.dfs.core.windows.net/warehouse/_penguin_state/"
+  #   
+  #   # Azure authentication - leave empty for Managed Identity
+  #   # azure_account: "yourstorageaccount"  # optional if using abfss:// format
+  #   # azure_access_key: "${AZURE_STORAGE_KEY}"
+
+# ============================================================================
+# Alternative: Using with Databricks Unity Catalog
+# ============================================================================
+#
+# If you're using Databricks Unity Catalog as your primary catalog,
+# you can still use Penguin for additional features:
+#
+# 1. Point Penguin to the same storage location as Unity Catalog
+# 2. Enable auto-discovery to find tables registered in Unity
+# 3. Use Penguin's branching features for development workflows
+#
+# Note: Changes made through Penguin won't automatically sync to Unity Catalog.
+# This setup is best for read-heavy analytics workloads.
+
+# ============================================================================
+# Logging Configuration
+# ============================================================================
+
+logging:
+  level: "info"
+  format: "pretty"
+
+# ============================================================================
+# Feature Flags
+# ============================================================================
+
+features:
+  # Enable REST catalog API endpoints
+  rest_catalog: true
+  
+  # Enable SQL query endpoint (DataFusion-powered)
+  sql_endpoint: true

@@ -1,0 +1,113 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/penguin-core",
+    "crates/penguin-catalog",
+    "crates/penguin-storage",
+    "crates/penguin-query",
+    "crates/penguin-server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Tobias Caouette"]
+license = "MIT"
+repository = "https://github.com/Penguin-Data-Raft/rusty-penguin"
+rust-version = "1.75"
+
+[workspace.dependencies]
+# Internal crates
+penguin-core = { path = "crates/penguin-core" }
+penguin-catalog = { path = "crates/penguin-catalog" }
+penguin-storage = { path = "crates/penguin-storage" }
+penguin-query = { path = "crates/penguin-query" }
+penguin-server = { path = "crates/penguin-server" }
+
+# Apache Arrow ecosystem (for Iceberg and query engine)
+arrow = "53.0"
+arrow-array = "53.0"
+arrow-schema = "53.0"
+parquet = { version = "53.0", features = ["async"] }
+datafusion = "42.0"
+
+# Async runtime
+tokio = { version = "1.40", features = ["full"] }
+tokio-util = { version = "0.7", features = ["full"] }
+async-trait = "0.1"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+
+# HTTP/API
+axum = "0.7"
+axum-extra = { version = "0.9", features = ["typed-header"] }
+tower = "0.5"
+tower-http = { version = "0.5", features = ["trace", "cors", "limit", "timeout"] }
+tower_governor = "0.4"
+hyper = "1.4"
+hyper-util = { version = "0.1", features = ["tokio"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+rustls = "0.23"
+rustls-pemfile = "2.1"
+tokio-rustls = "0.26"
+
+# OpenAPI / Swagger
+utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
+utoipa-swagger-ui = { version = "8", features = ["axum"] }
+
+# Authentication
+jsonwebtoken = "9.3"
+headers = "0.4"
+
+# Metrics
+metrics = "0.23"
+metrics-exporter-prometheus = "0.15"
+
+# AWS SDK for IAM authentication
+aws-config = "1.5"
+aws-sdk-sts = "1.50"
+aws-credential-types = "1.2"
+
+# Database/Storage
+sqlx = { version = "0.8", features = ["runtime-tokio-native-tls", "postgres", "sqlite", "uuid", "chrono", "json"] }
+object_store = { version = "0.11", features = ["aws", "gcp", "azure"] }
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Regex for SQL parsing
+regex = "1.10"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Utilities
+uuid = { version = "1.10", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+url = "2.5"
+bytes = "1.7"
+futures = "0.3"
+dashmap = "6.0"
+num_cpus = "1.16"
+base64 = "0.22"
+getrandom = "0.3"
+rand = "0.9"
+
+# Testing
+mockall = "0.13"
+tempfile = "3.12"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 0
+debug = true

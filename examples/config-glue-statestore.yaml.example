@@ -1,0 +1,85 @@
+# Penguin Server Configuration for AWS Glue Catalog with StateStore
+# Copy this file to config-glue-state.yaml and update with your settings
+#
+# CREDENTIALS:
+# Penguin uses the AWS credential chain. Set credentials via:
+#   1. Environment variables (recommended):
+#      export AWS_ACCESS_KEY_ID=your-key
+#      export AWS_SECRET_ACCESS_KEY=your-secret
+#      export AWS_REGION=us-east-1
+#
+#   2. AWS credentials file (~/.aws/credentials)
+#
+#   3. IAM instance role (when running on EC2/ECS/EKS)
+#
+# Do NOT put credentials in this file for production!
+
+# Catalog configuration - AWS Glue with StateStore for persistent branches
+catalog:
+  type: glue
+  region: us-east-1
+  
+  # StateStore for persisting branches/tags across server restarts
+  # Options: memory, dynamodb, sql, cosmosdb, objectstorage
+  state_store:
+    type: dynamodb
+    region: us-east-1
+    table_name: penguin-refs
+    # The DynamoDB table will be created automatically if it doesn't exist
+    # Required IAM permissions: dynamodb:CreateTable, dynamodb:PutItem, 
+    #                          dynamodb:GetItem, dynamodb:Query, dynamodb:Scan
+
+# Alternative StateStore configurations:
+
+# SQL (PostgreSQL/MySQL):
+# state_store:
+#   type: sql
+#   connection_string: "postgresql://user:password@host:5432/penguin"
+
+# CosmosDB (Azure):
+# state_store:
+#   type: cosmosdb
+#   endpoint: "https://your-account.documents.azure.com:443/"
+#   database: penguin
+#   container: refs
+
+# ObjectStorage (S3/GCS/Azure Blob):
+# state_store:
+#   type: objectstorage
+#   bucket: your-state-bucket
+#   prefix: penguin-state/
+
+# Storage configuration
+storage:
+  type: s3
+  region: us-east-1
+  bucket: your-iceberg-bucket
+
+# Server configuration
+server:
+  host: 127.0.0.1
+  port: 8080
+  warehouse_path: s3://your-iceberg-bucket/warehouse
+  enable_sql_endpoint: true
+  enable_rest_catalog: true
+  auto_discover_tables: true
+
+# Authentication (optional but recommended)
+auth:
+  enabled: true
+  
+  api_keys:
+    - key: "your-admin-api-key-here"
+      name: "admin"
+    - key: "your-engineer-api-key-here"
+      name: "engineer"
+    - key: "your-analyst-api-key-here"
+      name: "analyst"
+  
+  users:
+    - pattern: "admin"
+      role: admin
+    - pattern: "engineer"
+      role: engineer
+    - pattern: "analyst"
+      role: analyst

@@ -1,0 +1,108 @@
+# Penguin Docker Compose - Local Development
+# 
+# Services:
+#   - penguin: Iceberg REST Catalog server (Rust)
+#   - frontend: Admin UI (Vue.js/nginx)
+#   - postgres: Database for state store, RBAC, API keys
+#
+# Usage:
+#   docker-compose up -d              # Start everything
+#   docker-compose up -d --build      # Rebuild and start
+#   docker-compose logs -f penguin    # View backend logs
+#   docker-compose logs -f frontend   # View frontend logs
+#   docker-compose down               # Stop
+#   docker-compose down -v            # Stop and remove data
+
+services:
+  # ==========================================================================
+  # Penguin Catalog Server (Rust Backend)
+  # ==========================================================================
+  penguin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./config:/app/config:ro
+      - ./warehouse:/app/warehouse
+      # Mount AWS credentials from host for AWS Glue/S3 access
+      - ~/.aws:/home/penguin/.aws:ro
+    environment:
+      # Server settings
+      - PENGUIN_HOST=0.0.0.0
+      - PENGUIN_PORT=8080
+      
+      # PostgreSQL connection for state store, RBAC, API keys, audit logs
+      - DATABASE_URL=postgres://penguin:penguin@postgres:5432/penguin
+      
+      # AWS credentials - mount ~/.aws (above) OR set these env vars
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+      - AWS_SESSION_TOKEN=${AWS_SESSION_TOKEN:-}
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_PROFILE=${AWS_PROFILE:-default}
+      - HOME=/home/penguin
+      
+      # Azure credentials (if using Azure)
+      - AZURE_STORAGE_ACCOUNT=${AZURE_STORAGE_ACCOUNT:-}
+      - AZURE_STORAGE_KEY=${AZURE_STORAGE_KEY:-}
+      
+      # GCP credentials (if using GCP)
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/config/gcp-credentials.json
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # ==========================================================================
+  # Frontend - Admin UI (Vue.js served by nginx)
+  # ==========================================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      penguin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  # ==========================================================================
+  # PostgreSQL - State Store, RBAC, API Keys, Audit Logs
+  # ==========================================================================
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=penguin
+      - POSTGRES_PASSWORD=penguin
+      - POSTGRES_DB=penguin
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U penguin"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+
+networks:
+  default:
+    name: penguin-network

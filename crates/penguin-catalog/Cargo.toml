@@ -1,0 +1,38 @@
+[package]
+name = "penguin-catalog"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Internal dependencies
+penguin-core = { workspace = true }
+penguin-storage = { workspace = true }
+
+# Workspace dependencies
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+sqlx = { workspace = true }
+url = { workspace = true }
+tracing = { workspace = true }
+bytes.workspace = true
+dashmap.workspace = true
+
+# AWS SDK for Glue catalog
+aws-config = { version = "1.5", features = ["behavior-version-latest"] }
+aws-sdk-glue = "1.60"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

@@ -1,0 +1,67 @@
+# Rust/Cargo
+target/
+**/*.rs.bk
+*.pdb
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.code-workspace
+
+# Environment -- NEVER commit secrets
+.env
+.env.local
+.env.*.local
+
+# Real config files with credentials or account-specific values
+# Use examples/*.yaml.example as templates instead
+config-s3-auth.yaml
+config-glue-postgres.yaml
+config-s3.yaml
+config-glue.yaml
+config-glue-auth.yaml
+config-glue-state.yaml
+test-auth-config.yaml
+
+# Runtime config at project root (copy from examples/)
+config.yaml
+
+# But DO keep example and default configs
+!config/
+!examples/
+
+# Logs
+*.log
+logs/
+
+# Build artifacts
+dist/
+build/
+
+# Data directories
+/warehouse/
+/data/
+*.db
+*.sqlite
+
+# Testing
+.coverage
+htmlcov/
+
+# Temporary files
+*.tmp
+*.temp
+/tmp/
+
+# Documentation build
+book/
+target/doc/
+
+# Node (frontend)
+node_modules/
+frontend/node_modules/
+frontend/dist/

@@ -1,0 +1,39 @@
+# Penguin Server Configuration for AWS S3
+# Copy this file to config.yaml and update with your settings
+#
+# CREDENTIALS:
+# Penguin uses the AWS credential chain. Set credentials via:
+#   1. Environment variables (recommended):
+#      export AWS_ACCESS_KEY_ID=your-key
+#      export AWS_SECRET_ACCESS_KEY=your-secret
+#      export AWS_REGION=us-east-1
+#
+#   2. AWS credentials file (~/.aws/credentials)
+#
+#   3. IAM instance role (when running on EC2/ECS/EKS)
+#
+# Do NOT put credentials in this file for production!
+
+# Catalog configuration (metadata storage)
+catalog:
+  type: memory  # Options: memory, sql (PostgreSQL - coming soon)
+
+# Storage configuration
+storage:
+  type: s3
+  region: us-east-1
+  bucket: your-bucket-name
+  # Credentials are loaded from environment/AWS credential chain
+  # Only use these for local development:
+  # access_key_id: YOUR_ACCESS_KEY_ID
+  # secret_access_key: YOUR_SECRET_ACCESS_KEY
+
+# Server configuration
+server:
+  host: 127.0.0.1
+  port: 8080
+  warehouse_path: s3://your-bucket-name/warehouse
+  enable_sql_endpoint: true
+  enable_rest_catalog: true
+  auto_discover_tables: true      # Scan warehouse for existing Iceberg tables
+  # sync_interval_secs: 300       # Optional: periodic sync every 5 minutes

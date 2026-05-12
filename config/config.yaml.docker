@@ -1,0 +1,52 @@
+# Penguin - Local Development with Docker Compose
+#
+# This config works with docker-compose.yml for local development
+# Uses MinIO for S3-compatible storage and DynamoDB Local for StateStore
+
+catalog:
+  type: memory  # Use 'glue' for AWS Glue in production
+  
+  # StateStore for persisting branches/tags
+  state_store:
+    type: dynamodb
+    region: us-east-1
+    table_name: penguin-refs
+    # For local DynamoDB (set via AWS_ENDPOINT_URL env var)
+    # endpoint: http://dynamodb-local:8000
+
+storage:
+  type: s3
+  region: us-east-1
+  bucket: iceberg-warehouse
+  # For local MinIO (set via AWS_ENDPOINT_URL env var)
+  # endpoint: http://minio:9000
+  # access_key_id and secret loaded from environment
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  warehouse_path: s3://iceberg-warehouse/warehouse
+  enable_sql_endpoint: true
+  enable_rest_catalog: true
+  auto_discover_tables: true
+  sync_interval_secs: 60
+
+# Authentication - enable for production
+auth:
+  enabled: true
+  
+  api_keys:
+    - key: "dev-admin-key"
+      name: "admin"
+    - key: "dev-engineer-key"
+      name: "engineer"
+    - key: "dev-analyst-key"
+      name: "analyst"
+  
+  users:
+    - pattern: "admin"
+      role: admin
+    - pattern: "engineer"
+      role: engineer
+    - pattern: "analyst"
+      role: analyst

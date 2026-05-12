@@ -1,0 +1,84 @@
+# Penguin Production Configuration
+#
+# Copy this to config/config.yaml and update with your values
+# For local dev with docker-compose.yml, use config.yaml.docker instead
+
+catalog:
+  # AWS Glue catalog (recommended for AWS)
+  type: glue
+  region: ${AWS_REGION:-us-east-1}
+  # database_name: my_glue_database  # Optional: filter to specific database
+  
+  # StateStore for persisting branches/tags
+  state_store:
+    # DynamoDB (AWS)
+    type: dynamodb
+    region: ${AWS_REGION:-us-east-1}
+    table_name: penguin-refs
+    
+    # PostgreSQL (self-hosted or RDS)
+    # type: sql
+    # connection_string: ${DATABASE_URL}
+    
+    # CosmosDB (Azure)
+    # type: cosmosdb
+    # endpoint: https://<account>.documents.azure.com:443/
+    # database: penguin
+    # container: refs
+
+storage:
+  type: s3
+  region: ${AWS_REGION:-us-east-1}
+  bucket: ${S3_BUCKET:-your-iceberg-bucket}
+  
+  # GCS
+  # type: gcs
+  # bucket: ${GCS_BUCKET}
+  
+  # Azure Blob
+  # type: azure
+  # account: ${AZURE_STORAGE_ACCOUNT}
+  # container: ${AZURE_CONTAINER}
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  warehouse_path: s3://${S3_BUCKET:-your-iceberg-bucket}/warehouse
+  enable_sql_endpoint: true
+  enable_rest_catalog: true
+  auto_discover_tables: true
+  sync_interval_secs: 300  # Sync every 5 minutes
+
+# Authentication - REQUIRED for production
+auth:
+  enabled: true
+  
+  # API Keys (store in secrets manager, not here)
+  api_keys:
+    - key: ${API_KEY_ADMIN}
+      name: "admin"
+    - key: ${API_KEY_ENGINEER}
+      name: "engineer"
+    - key: ${API_KEY_ANALYST}
+      name: "analyst"
+  
+  # JWT authentication (for web apps)
+  # jwt:
+  #   secret: ${JWT_SECRET}
+  #   algorithm: HS256
+  #   issuer: https://your-auth-provider.com
+  
+  # AWS IAM authentication
+  # iam:
+  #   enabled: true
+  #   region: us-east-1
+  
+  users:
+    - pattern: "admin"
+      role: admin
+    - pattern: "engineer"
+      role: engineer
+    - pattern: "analyst"
+      role: analyst
+  
+  deny_unmapped: true

@@ -1,0 +1,66 @@
+# Penguin server configuration for AWS S3 with Authentication
+# Copy this file and replace with your actual values
+
+catalog:
+  type: memory
+
+storage:
+  type: s3
+  region: us-east-1
+  bucket: your-iceberg-bucket
+
+server:
+  warehouse_path: s3://your-iceberg-bucket/warehouse
+  enable_sql_endpoint: true
+  enable_rest_catalog: true
+  auto_discover_tables: true
+
+auth:
+  enabled: true
+  
+  api_keys:
+    # Admin key - full access to all operations
+    - key: "your-admin-api-key-here"
+      name: "admin"
+    
+    # Data engineering team - can merge and create tables
+    - key: "your-engineer-api-key-here"
+      name: "data-engineer"
+    
+    # Analyst team - can create branches but not merge to main
+    - key: "your-analyst-api-key-here"
+      name: "analyst"
+    
+    # Read-only access for BI tools and dashboards
+    - key: "your-viewer-api-key-here"
+      name: "viewer"
+  
+  # Optional: JWT authentication for web apps
+  # jwt:
+  #   secret: "your-jwt-secret-here"
+  #   algorithm: HS256
+  #   issuer: "https://your-auth-provider.com"
+  #   audience: "penguin-api"
+  
+  # Map identities to roles
+  users:
+    - pattern: "admin"
+      role: admin
+    
+    - pattern: "data-engineer"
+      role: engineer
+    
+    - pattern: "analyst"
+      role: analyst
+    
+    - pattern: "viewer"
+      role: viewer
+      namespaces:
+        - public
+        - analytics
+  
+  # Deny access to users not in the mapping
+  deny_unmapped: true
+  
+  # Optional: default role for authenticated but unmapped users
+  # default_role: viewer

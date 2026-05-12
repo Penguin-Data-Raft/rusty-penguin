@@ -1,0 +1,61 @@
+# Penguin Configuration with PostgreSQL State Store
+#
+# This configuration uses PostgreSQL for persistent state storage
+# with an in-memory cache for blazing fast reads.
+#
+# Performance characteristics:
+#   - Reads: ~100 nanoseconds (from in-memory cache)
+#   - Writes: ~1-5ms (async write-through to PostgreSQL)
+#   - Restart recovery: State restored from PostgreSQL on startup
+#
+# Usage:
+#   docker-compose up -d postgres
+#   cp config/config-postgres.yaml.example config/config.yaml
+#   cargo run --release
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  
+  # TLS (optional)
+  # tls:
+  #   cert_path: /app/certs/server.crt
+  #   key_path: /app/certs/server.key
+
+catalog:
+  # Use Glue as the source catalog with PostgreSQL for branch state
+  type: glue
+  region: us-east-1
+  warehouse: s3://your-bucket/warehouse
+  
+  # PostgreSQL state store for persistent branch/tag storage
+  state_store:
+    type: sql
+    uri: postgresql://penguin:penguin@localhost:5432/penguin
+    pool_size: 20  # Connection pool size (tune based on concurrency)
+    schema: penguin_catalog  # Schema name for tables
+
+storage:
+  # S3 storage for table data
+  type: s3
+  bucket: your-bucket
+  region: us-east-1
+  # endpoint: http://minio:9000  # For local MinIO development
+
+# Authentication (optional)
+# auth:
+#   type: api_key
+#   keys:
+#     - name: admin
+#       key: your-secret-key
+#       roles: [admin]
+
+# Logging
+logging:
+  level: info
+  format: json
+
+# Metrics
+metrics:
+  enabled: true
+  endpoint: /metrics

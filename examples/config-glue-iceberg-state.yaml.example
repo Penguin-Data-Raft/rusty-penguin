@@ -1,0 +1,120 @@
+# ============================================================================
+# Penguin Configuration: AWS Glue with Iceberg State Store
+# ============================================================================
+#
+# This configuration is for AWS Glue catalog users who want persistent
+# branch/tag state WITHOUT managing a PostgreSQL database.
+#
+# The Iceberg state store saves catalog state (branches, tags, refs) as
+# JSON files in S3, using your existing data lake storage.
+#
+# PERFORMANCE:
+# - Reads: ~100 nanoseconds (in-memory cache)
+# - Writes: Async to S3 (non-blocking)
+# - Startup: Loads all state from S3 into memory
+#
+# LIMITATIONS:
+# - Last-write-wins for concurrent writes (no ACID transactions)
+# - Single-server or read-heavy workloads only
+# - For multi-server deployments, use PostgreSQL instead
+#
+# ============================================================================
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+  
+  # The S3 location for your data warehouse
+  # All Iceberg tables will be stored under this path
+  warehouse_path: "s3://your-bucket/warehouse/"
+  
+  # Don't enable auto-discovery when using Glue - Glue IS the catalog
+  auto_discover_tables: false
+
+# ============================================================================
+# Storage Configuration
+# ============================================================================
+# Configure S3 access for reading/writing Iceberg data files
+
+storage:
+  type: s3
+  region: "us-east-1"
+  bucket: "your-bucket"
+  
+  # Option 1: Use AWS profile from ~/.aws/credentials
+  profile: "default"
+  
+  # Option 2: Use explicit credentials (for containerized deployments)
+  # access_key_id: "${AWS_ACCESS_KEY_ID}"
+  # secret_access_key: "${AWS_SECRET_ACCESS_KEY}"
+
+# ============================================================================
+# Catalog Configuration: AWS Glue with Iceberg State Store
+# ============================================================================
+# 
+# The Glue catalog is your source of truth for table metadata.
+# The Iceberg state store persists branch/tag state to S3.
+
+catalog:
+  type: glue
+  region: "us-east-1"
+  
+  # Your data warehouse S3 location
+  warehouse: "s3://your-bucket/warehouse/"
+  
+  # Optional: Specific Glue catalog ID (for cross-account access)
+  # catalog_id: "123456789012"
+  
+  # Optional: AWS profile for Glue API access
+  # profile: "default"
+  
+  # Iceberg State Store Configuration
+  # ---------------------------------
+  # This stores branch/tag state in S3 instead of PostgreSQL
+  #
+  # Benefits:
+  # - No database to manage
+  # - Fully serverless
+  # - Uses your existing S3 storage
+  #
+  # The state is stored at: s3://your-bucket/warehouse/_penguin_state/
+  state_store:
+    type: iceberg
+    location: "s3://your-bucket/warehouse/_penguin_state/"
+    region: "us-east-1"
+    # profile: "default"  # Optional: AWS profile
+
+# ============================================================================
+# Alternative: PostgreSQL State Store (recommended for production)
+# ============================================================================
+#
+# For production multi-server deployments, use PostgreSQL instead:
+#
+# catalog:
+#   type: glue
+#   region: "us-east-1"
+#   warehouse: "s3://your-bucket/warehouse/"
+#   state_store:
+#     type: sql
+#     uri: "postgresql://user:password@host:5432/penguin"
+#     pool_size: 10
+#     schema: "penguin_catalog"
+
+# ============================================================================
+# Logging Configuration
+# ============================================================================
+
+logging:
+  level: "info"
+  format: "pretty"
+
+# ============================================================================
+# Feature Flags
+# ============================================================================
+
+features:
+  # Enable REST catalog API endpoints
+  rest_catalog: true
+  
+  # Enable SQL query endpoint
+  sql_endpoint: true
