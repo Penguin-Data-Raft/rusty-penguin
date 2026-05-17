@@ -450,7 +450,7 @@ pub async fn create_namespace(
         })?;
 
     Ok((
-        StatusCode::CREATED,
+        StatusCode::OK,
         Json(json!({
             "namespace": namespace.0
         })),

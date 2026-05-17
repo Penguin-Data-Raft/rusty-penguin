@@ -1,7 +1,8 @@
 //! Schema definitions and utilities
 
 use arrow_schema::{DataType, Field, Schema as ArrowSchema};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use crate::error::Result;
 
@@ -18,8 +19,39 @@ pub struct SchemaField {
     pub id: i32,
     pub name: String,
     pub required: bool,
+    /// Accepts both "field_type" (rusty-penguin internal) and "type" (Iceberg REST spec)
+    #[serde(alias = "type", deserialize_with = "deserialize_iceberg_type")]
     pub field_type: IcebergType,
     pub doc: Option<String>,
+}
+
+/// Deserializes an IcebergType from either:
+/// - a plain string: `"string"`, `"long"`, etc.  (Iceberg REST spec for primitives)
+/// - a tagged object: `{"type": "string"}` (rusty-penguin internal format)
+fn deserialize_iceberg_type<'de, D: Deserializer<'de>>(d: D) -> Result<IcebergType, D::Error> {
+    let v = Value::deserialize(d)?;
+    match &v {
+        Value::String(s) => match s.to_lowercase().as_str() {
+            "boolean" => Ok(IcebergType::Boolean),
+            "int" | "integer" => Ok(IcebergType::Int),
+            "long" => Ok(IcebergType::Long),
+            "float" => Ok(IcebergType::Float),
+            "double" => Ok(IcebergType::Double),
+            "date" => Ok(IcebergType::Date),
+            "time" => Ok(IcebergType::Time),
+            "timestamp" => Ok(IcebergType::Timestamp),
+            "timestamptz" | "timestamp_tz" => Ok(IcebergType::Timestamptz),
+            "string" | "varchar" => Ok(IcebergType::String),
+            "uuid" => Ok(IcebergType::Uuid),
+            "binary" | "bytes" => Ok(IcebergType::Binary),
+            other => Err(serde::de::Error::custom(format!("unknown primitive Iceberg type: {}", other))),
+        },
+        Value::Object(_) => {
+            // Tagged object format: {"type": "string"} or complex types
+            serde_json::from_value(v).map_err(serde::de::Error::custom)
+        }
+        _ => Err(serde::de::Error::custom("expected string or object for IcebergType")),
+    }
 }
 
 /// Iceberg data types
