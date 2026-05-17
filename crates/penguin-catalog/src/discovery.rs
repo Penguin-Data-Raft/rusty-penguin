@@ -488,7 +488,7 @@ fn parse_schemas(raw_metadata: &Value) -> Vec<penguin_core::schema::Schema> {
 
             let fields = parse_schema_fields(schema_val);
 
-            schemas.push(Schema { schema_id, fields });
+            schemas.push(Schema { schema_id, fields, schema_type: None });
         }
     }
 

@@ -286,7 +286,7 @@ impl GlueCatalog {
 
                 let fields = self.parse_schema_fields(schema_val);
 
-                schemas.push(Schema { schema_id, fields });
+                schemas.push(Schema { schema_id, fields, schema_type: None });
             }
         }
 

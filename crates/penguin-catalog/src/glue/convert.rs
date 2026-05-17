@@ -276,7 +276,7 @@ pub fn glue_columns_to_schema(columns: &[Column], schema_id: i32) -> Schema {
         })
         .collect();
 
-    Schema { schema_id, fields }
+    Schema { schema_id, fields, schema_type: None }
 }
 
 #[cfg(test)]
