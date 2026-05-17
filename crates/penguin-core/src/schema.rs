@@ -7,9 +7,15 @@ use serde_json::Value;
 use crate::error::Result;
 
 /// Iceberg schema representation
+/// Accepts both kebab-case ("schema-id") sent by iceberg-rust clients
+/// and snake_case ("schema_id") used internally.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Schema {
+    #[serde(alias = "schema-id", default)]
     pub schema_id: i32,
+    /// Top-level "type": "struct" field — present in iceberg-rust wire format, ignored here
+    #[serde(rename = "type", skip_serializing, default)]
+    pub schema_type: Option<String>,
     pub fields: Vec<SchemaField>,
 }
 
