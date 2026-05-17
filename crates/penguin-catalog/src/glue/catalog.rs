@@ -1091,6 +1091,7 @@ impl TableCatalog for GlueCatalog {
             .unwrap_or_else(|| Schema {
                 schema_id: 0,
                 fields: vec![],
+                schema_type: None,
             });
 
         // Generate metadata location

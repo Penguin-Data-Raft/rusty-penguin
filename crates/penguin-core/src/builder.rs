@@ -260,6 +260,7 @@ impl SchemaBuilder {
         Schema {
             schema_id: self.schema_id,
             fields: self.fields,
+            schema_type: None,
         }
     }
 
@@ -289,6 +290,7 @@ impl SchemaBuilder {
         Ok(Schema {
             schema_id: self.schema_id,
             fields: self.fields,
+            schema_type: None,
         })
     }
 }
