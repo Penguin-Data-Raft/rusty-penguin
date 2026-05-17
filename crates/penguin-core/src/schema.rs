@@ -28,7 +28,7 @@ pub struct SchemaField {
 /// Deserializes an IcebergType from either:
 /// - a plain string: `"string"`, `"long"`, etc.  (Iceberg REST spec for primitives)
 /// - a tagged object: `{"type": "string"}` (rusty-penguin internal format)
-fn deserialize_iceberg_type<'de, D: Deserializer<'de>>(d: D) -> Result<IcebergType, D::Error> {
+fn deserialize_iceberg_type<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<IcebergType, D::Error> {
     let v = Value::deserialize(d)?;
     match &v {
         Value::String(s) => match s.to_lowercase().as_str() {
